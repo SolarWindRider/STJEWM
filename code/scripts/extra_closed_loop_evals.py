@@ -47,13 +47,8 @@ def load_model(ckpt: str, device: str):
     ck = torch.load(ckpt, map_location="cpu", weights_only=False)
     ck_args = ck.get("args", {})
     sd = {k.replace("_orig_mod.", ""): v for k, v in ck["model"].items()}
-    state_dim = next((int(sd[k].shape[1]) for k in (
-        "state_encoder.proj.0.weight", "state_projector.proj.0.weight",
-        "state_projector.0.weight", "state_proj.0.weight") if k in sd),
-        ck_args.get("pad_obs_to") or 128)
-    action_dim = next((int(sd[k].shape[1]) for k in (
-        "action_encoder.proj.0.weight", "action_encoder.0.weight", "action_proj.0.weight") if k in sd),
-        ck_args.get("action_dim") or 56)
+    from code.checkpoint_io import infer_io_dims
+    state_dim, action_dim = infer_io_dims(sd, ck_args, state_fallback=128, action_fallback=56)
     model = build_model(ck_args["model"], state_dim, action_dim, ck_args, state_dict=sd)
     model.load_state_dict(sd, strict=True)
     model.to(device).eval()

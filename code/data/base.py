@@ -116,6 +116,11 @@ class WindowDataset(Dataset):
     def __len__(self) -> int:
         return self._max_starts
 
+    @property
+    def legal_starts(self) -> np.ndarray:
+        """Row indices that start a complete within-episode window (every row if unconstrained)."""
+        return self._starts if self._starts is not None else np.arange(self._max_starts, dtype=np.int64)
+
     def __getitem__(self, idx: int) -> dict:
         spec = self.spec
         window = spec.history_size + spec.goal_offset + 1

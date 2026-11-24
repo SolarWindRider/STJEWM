@@ -123,17 +123,6 @@ def _stacked_lif_arch(state_dict):
     return (max(idxs) + 1) if idxs else None, d_in
 
 
-def _lewm_arch(state_dict):
-    """Infer (num_layers, embed_dim) of LeWMTransformerBaseline from a state_dict."""
-    idxs, embed = [], None
-    for k, v in state_dict.items():
-        m = _re.match(r"^blocks\.(\d+)\.", k)
-        if m:
-            idxs.append(int(m.group(1)))
-    w = state_dict.get("state_encoder.proj.0.weight")
-    if w is not None:
-        embed = int(w.shape[0])
-    return (max(idxs) + 1) if idxs else None, embed
 
 
 def _alif_timecell_arch(state_dict):
@@ -172,17 +161,10 @@ def build_model(model_name: str, state_dim: int, action_dim: int, ck_args: dict,
         return inferred if inferred is not None else (ck_value if ck_value is not None else default)
 
     if m == "lewm_baseline" or model_name.startswith("lewm"):
-        from code.lewm_transformer_baseline import LeWMTransformerBaseline
-        n_layers_inf, embed_inf = (None, None)
-        if state_dict is not None:
-            n_layers_inf, embed_inf = _lewm_arch(state_dict)
-        embed_dim = _resolve(embed_inf, ck_args.get("embed_dim"), 256)
-        num_layers = _resolve(n_layers_inf, ck_args.get("n_layers"), 4)
-        return LeWMTransformerBaseline(
+        from code.lewm_baseline import LeWMStateBaseline, lewm_arch_from_checkpoint
+        return LeWMStateBaseline(
             state_dim=state_dim, action_dim=action_dim,
-            embed_dim=embed_dim,
-            num_layers=num_layers,
-            num_heads=8,
+            **lewm_arch_from_checkpoint(ck_args, state_dict),
         )
     if m == "gru_baseline" or model_name.startswith("gru"):
         from code.gru_baseline import GRUBaseline

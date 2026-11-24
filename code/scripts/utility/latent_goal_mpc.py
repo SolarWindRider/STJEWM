@@ -51,17 +51,18 @@ DMC_DATA = {kind: _eval_rollout_path(kind) for kind in (
 
 
 def build_model_from_ckpt(ck_args: dict, state_dim: int, action_dim: int, device: str):
-    """[FIX 2026-09-09] 5M 对齐:委托 trainer build_model(与训练同构),strict 载入由调用方负责。"""
+    """委托 trainer build_model(与训练同构);strict 载入由调用方负责。"""
+    from code.lewm_baseline import lewm_arch_from_checkpoint
     from code.train.train import build_model
-    sd = ck_args.get("pad_obs_to") or state_dim
-    ad = ck_args.get("action_dim") or action_dim
+    lewm_arch = lewm_arch_from_checkpoint(ck_args) if ck_args.get("model") == "lewm_baseline" else None
     return build_model(
-        ck_args.get("model", "stjewm"), obs_dim=sd, action_dim=ad,
+        ck_args.get("model", "stjewm"), obs_dim=ck_args.get("pad_obs_to") or state_dim,
+        action_dim=ck_args.get("action_dim") or action_dim,
         n_layers=ck_args.get("n_layers", 4),
         readout_mode=ck_args.get("readout_mode", "hidden_leak"),
         embed_dim=ck_args.get("embed_dim"), hidden_dim=ck_args.get("hidden_dim"),
         mlp_hidden=ck_args.get("mlp_hidden"), mlp_layers=ck_args.get("mlp_layers"),
-        image_size=ck_args.get("image_size", 0),
+        image_size=ck_args.get("image_size", 0), lewm_arch=lewm_arch,
     ).to(device)
 def run_horizon_sweep(
     ckpt_path: str,
@@ -91,24 +92,11 @@ def run_horizon_sweep(
     ck = torch.load(ckpt_path, map_location="cpu", weights_only=False)
     ck_args = ck.get("args", {})
     sd = {k.replace("_orig_mod.", ""): v for k, v in ck["model"].items()}
-    state_dim = next(
-        (int(sd[key].shape[1]) for key in (
-            "state_encoder.proj.0.weight", "state_projector.proj.0.weight",
-            "state_projector.0.weight", "state_proj.0.weight",
-        ) if key in sd),
-        ck_args.get("pad_obs_to") or ck_args.get("state_dim"),
-    )
-    action_dim = next(
-        (int(sd[key].shape[1]) for key in (
-            "action_encoder.proj.0.weight", "action_encoder.0.weight",
-            "action_proj.0.weight",
-        ) if key in sd),
-        ck_args.get("action_dim"),
-    )
-    if ck_args["model"] == "mlp_baseline":
-        action_dim = int(sd["net.0.weight"].shape[1] - sd["state_proj.2.weight"].shape[0])
-    if state_dim is None or action_dim is None:
-        raise ValueError(f"Cannot determine trained input dimensions for {ckpt_path}")
+    from code.checkpoint_io import infer_io_dims
+    try:
+        state_dim, action_dim = infer_io_dims(sd, ck_args)
+    except ValueError as ex:
+        raise ValueError(f"Cannot determine trained input dimensions for {ckpt_path}: {ex}") from ex
     model = build_model(
         ck_args["model"], state_dim, action_dim, ck_args, state_dict=sd,
     )

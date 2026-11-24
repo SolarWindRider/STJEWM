@@ -4,7 +4,7 @@ import unittest
 import torch
 
 from code.alif_timecell_baseline import ALIFTimecellBaseline
-from code.lewm_transformer_baseline import LeWMTransformerBaseline
+from code.lewm_baseline import LeWMStateBaseline
 from code.stacked_lif_baseline import StackedLIFTraceOnly
 
 
@@ -27,23 +27,30 @@ class CausalBaselineTests(unittest.TestCase):
                         actual, full[:, :length], atol=1e-6, rtol=1e-5,
                     )
 
-    def test_learned_lewm_forward_and_predict_are_prefix_causal(self):
+    def test_lewm_predict_is_prefix_causal_and_the_embedding_is_action_free(self):
         with torch.random.fork_rng(devices=[]), torch.no_grad():
             torch.manual_seed(7)
-            model = LeWMTransformerBaseline(
-                state_dim=3, action_dim=2, embed_dim=8, num_layers=2, num_heads=2,
-            ).eval()
+            model = LeWMStateBaseline(state_dim=3, action_dim=2, embed_dim=8, depth=2, heads=2,
+                                      mlp_dim=16).eval()
             # Pristine AdaLN-zero gates hide noncausal attention. Exercise the
             # learned, input-dependent attention branch rather than an identity.
-            for block in model.blocks:
-                block.adaLN[-1].weight.normal_(std=0.15)
-                block.adaLN[-1].bias.normal_(std=0.15)
-                block.adaLN[-1].bias[16:24].add_(0.75)
-            obs = torch.randn(2, 7, 3)
-            actions = torch.randn(2, 7, 2)
-            latents = torch.randn(2, 7, 8)
-            self.assert_prefix_causal(lambda x, a: model(x, a)["emb"], obs, actions)
-            self.assert_prefix_causal(model.predict, latents, actions)
+            for block in model.predictor.transformer.layers:
+                block.adaLN_modulation[1].weight.normal_(std=0.15)
+                block.adaLN_modulation[1].bias.normal_(std=0.15)
+            latents = torch.randn(2, 3, 8)                  # the predictor's 3 positions
+            blocks = torch.randn(2, 3, model.action_dim)   # stride 5 x 2 raw actions per block
+            for length in (1, 2):
+                changed = blocks.clone()
+                changed[:, length:] = 0.5 - changed[:, length:]
+                full = model.predict(latents, blocks)
+                torch.testing.assert_close(model.predict(latents, changed)[:, :length], full[:, :length],
+                                           atol=1e-6, rtol=1e-5)
+                torch.testing.assert_close(model.predict(latents[:, :length], blocks[:, :length]),
+                                           full[:, :length], atol=1e-6, rtol=1e-5)
+            obs = torch.randn(2, 4, 3)
+            torch.testing.assert_close(model(obs)["emb"], model(obs, blocks)["emb"])
+            with self.assertRaisesRegex(ValueError, "action blocks"):
+                model.predict(latents, blocks[..., :-1])
 
     def test_alif_forward_and_predict_are_prefix_causal(self):
         with torch.random.fork_rng(devices=[]), torch.no_grad():

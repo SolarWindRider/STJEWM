@@ -181,7 +181,7 @@ def eval_closed_loop(
     action_low = physical_env.spec.action_low
     action_high = physical_env.spec.action_high
     if model_action_dim is None:
-        model_action_dim = getattr(model, "action_dim", action_dim)
+        model_action_dim = getattr(model, "raw_action_dim", None) or getattr(model, "action_dim", action_dim)
     # Temporal structure of the plan is a property of the MODEL; the environment-side protocol
     # (budget, replanning points, success rule) is identical for every model.
     action_block = int(getattr(model, "action_block", 1))        # raw actions bundled per plan step
@@ -892,24 +892,15 @@ def main():
     ck = torch.load(args.ckpt, map_location="cpu", weights_only=False)
     ck_args = ck.get("args", {})
     sd = {k.replace("_orig_mod.", ""): v for k, v in ck["model"].items()}
-    state_dim = next(
-        (int(sd[key].shape[1]) for key in (
-            "state_encoder.proj.0.weight", "state_projector.proj.0.weight",
-            "state_projector.0.weight", "state_proj.0.weight",
-        ) if key in sd),
-        ck_args.get("pad_obs_to") or args.pad_obs_eval or env.spec.obs_dim,
+    from code.checkpoint_io import infer_io_dims
+    state_dim, action_dim = infer_io_dims(
+        sd, ck_args, state_fallback=args.pad_obs_eval or env.spec.obs_dim,
+        action_fallback=args.action_dim_eval or env.spec.action_dim,
     )
-    action_dim = next(
-        (int(sd[key].shape[1]) for key in (
-            "action_encoder.proj.0.weight", "action_encoder.0.weight",
-            "action_proj.0.weight",
-        ) if key in sd),
-        ck_args.get("action_dim") or args.action_dim_eval or env.spec.action_dim,
-    )
-    if ck_args["model"] == "mlp_baseline":
-        action_dim = int(sd["net.0.weight"].shape[1] - sd["state_proj.2.weight"].shape[0])
     model = build_model(ck_args["model"], state_dim, action_dim, ck_args, state_dict=sd)
     model.load_state_dict(sd, strict=True)
+    if not hasattr(model, "predict_context_len"):       # no block structure: use the trained context
+        model.predict_context_len = max(1, int(ck_args.get("history_size") or 1))
     model.to(device).eval()
     print(f"[closed_loop] trained weights loaded strictly on {device}", flush=True)
 

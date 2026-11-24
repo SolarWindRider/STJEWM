@@ -1,0 +1,264 @@
+"""v4 redo (2026-11-25): one entry point for training and closed-loop evaluation of the 13 models.
+
+What changed since the audited generation (audit v9) and why:
+  * budget   -- optimizer steps at batch 128 over configs/v4 (100k windows per environment), for
+                every model the same; the old runs took 5,000 steps at batch 32 over 2k-10k windows.
+  * LeWM     -- the published architecture (code/lewm_baseline.py); lr 5e-5 as in the paper.
+  * protocol -- code/eval/closed_loop.py: standardised CEM proposals, any-time success, init states
+                restored with their velocities, action blocks for models that need them.
+
+Training recipes are the per-model architecture flags of the previous generation (layers etc.).
+
+    python -m code.scripts.v4_run train --model stjewm_trace_only --split oodc_F1 --seed 0 --steps 40000
+    python -m code.scripts.v4_run eval  --model stjewm_trace_only --split oodc_F1 --seed 0 --grid e1
+    python -m code.scripts.v4_run eval  --split oodc_F1 --grid e1 --floors          # random / zero floors
+    python -m code.scripts.v4_run plan  --steps 40000                                   # list every job
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+REPO = Path("/home/lx/snn")
+PY = sys.executable
+DEFAULT_ROOT = "/data/lx/tmp/results/v4"
+SPLITS = ["oodc_F1", "oodc_F2", "oodc_F3", "oodc_F1F2", "oodc_F1F3", "oodc_F2F3",
+          "cross_benchmark_F1", "cross_benchmark_F2", "cross_benchmark_F3", "generalist_16env"]
+
+SPEC_DIR = {1: "v4", 3: "v4_h3"}       # training specs by supervised context length (frames per window)
+
+# functional name -> (trainer --model, STJEWM readout, --n-layers)
+MODELS = {
+    "stjewm_trace_only": ("stjewm", "trace_only", 4),
+    "stjewm_spike_only": ("stjewm", "spike_only", 4),
+    "stjewm_rate_only": ("stjewm", "rate_only", 4),
+    "stjewm_membrane_readout": ("stjewm", "membrane_readout", 4),
+    "stjewm_no_trace": ("stjewm", "no_trace", 4),
+    "stjewm_hidden_leak": ("stjewm", "hidden_leak", 4),
+    "alif_timecell_baseline": ("alif_timecell_baseline", "hidden_leak", 2),
+    "lif_transformer_baseline": ("lif_transformer_baseline", "hidden_leak", 3),
+    "stacked_lif_trace": ("stacked_lif_trace", "hidden_leak", 8),
+    "stacked_lif_free": ("stacked_lif_free", "hidden_leak", 8),
+    "gru_baseline": ("gru_baseline", "hidden_leak", 2),
+    "mlp_baseline": ("mlp_baseline", "hidden_leak", 12),
+    "lewm_baseline": ("lewm_baseline", None, None),
+}
+
+# Evaluation cells of the previous generation, verbatim: (closed-loop env, CEM iterations).
+_CHEETAH, _MAZE = "cheetah", "delayed_t_maze"
+_COMMON_STATE = ["cartpole", "pendulum", "finger", "ball_in_cup", _CHEETAH, "walker", "humanoid",
+                 "humanoid_cmu", "hopper", "quadruped", "dog"]
+E1 = {
+    "oodc_F1": ["cartpole", "pendulum", "finger", "ball_in_cup", _CHEETAH],
+    "oodc_F2": ["walker", "humanoid", "humanoid_cmu", "hopper", "quadruped", "dog"],
+    "oodc_F3": [_MAZE, "cheetah_qpos_masked"],
+    "oodc_F1F2": _COMMON_STATE,
+    "oodc_F1F3": ["cartpole", "pendulum", "finger", "ball_in_cup", _CHEETAH, _MAZE, "cheetah_qpos_masked"],
+    "oodc_F2F3": ["walker", "humanoid", "humanoid_cmu", "hopper", "quadruped", "dog", _MAZE,
+                  "cheetah_qpos_masked"],
+    "cross_benchmark_F1": _COMMON_STATE + ["fish", "stacker", "reacher", "tworoom"],
+    "cross_benchmark_F2": _COMMON_STATE + ["fish", "stacker", "reacher", "pusht"],
+    "cross_benchmark_F3": _COMMON_STATE + ["fish", "stacker", "pusht", "tworoom"],
+    "generalist_16env": _COMMON_STATE + ["fish", "stacker", "reacher", "pusht", "tworoom"],
+}
+E4 = {  # held-out cells; oodc_F3 / oodc_F2F3 models were also trained on cheetah (spec leak), so it is excluded
+    "oodc_F1": ["walker", "humanoid", "humanoid_cmu", "hopper", "quadruped", "dog", _MAZE, "cheetah_qpos_masked"],
+    "oodc_F2": ["cartpole", "pendulum", "finger", "ball_in_cup", _CHEETAH, _MAZE, "cheetah_qpos_masked"],
+    "oodc_F3": ["cartpole", "pendulum", "finger", "ball_in_cup", "walker", "humanoid", "humanoid_cmu",
+                "hopper", "quadruped", "dog"],
+    "oodc_F1F2": [_MAZE, "cheetah_qpos_masked"],
+    "oodc_F1F3": ["walker", "humanoid", "humanoid_cmu", "hopper", "quadruped", "dog"],
+    "oodc_F2F3": ["cartpole", "pendulum", "finger", "ball_in_cup"],
+    "cross_benchmark_F1": ["pusht"],
+    "cross_benchmark_F2": ["tworoom"],
+    "cross_benchmark_F3": ["reacher"],
+    "generalist_16env": [],
+}
+GRIDS = {"e1": E1, "e4": E4}
+# closed-loop env -> (config env_id whose data file is used, extra CLI flags)
+ENV_SOURCE = {"cartpole": "cartpole_2d", "pendulum": "pendulum_2d", "humanoid_cmu": "humanoid_CMU",
+              "cheetah_qpos_masked": "cheetah"}
+EVAL_FLAGS = ["--split", "in_dist", "--n-episodes", "50", "--n-seeds", "1", "--horizon", "25",
+              "--eval-budget", "50", "--history-size", "1", "--cem-samples", "300", "--cem-elites", "30",
+              "--goal-offset", "25", "--pad-obs-eval", "128", "--action-dim-eval", "56"]
+FLOOR_MODEL = "gru_baseline"       # floors replace CEM.plan: they depend on no model
+
+
+def run_dir(root, split, model, seed):
+    return Path(root) / split / model / f"seed_{seed}"
+
+
+def spec_path(split: str, env_id: str) -> str:
+    raw = json.loads((REPO / "configs" / "v4" / f"{split}.json").read_text())
+    for entry in (raw["specs"] if isinstance(raw, dict) else raw):
+        if entry["env_id"] == env_id:
+            return entry["path"]
+    raise KeyError(f"{env_id} is not in configs/v4/{split}.json")
+
+
+def train_cmd(model, split, seed, steps, root=DEFAULT_ROOT, batch=128, history=1, extra=(), tag=""):
+    kind, readout, n_layers = MODELS[model]
+    out = run_dir(root, split, model + tag, seed)
+    cmd = [PY, "-u", "-m", "code.train.train", "--model", kind,
+           "--multi-env-spec", f"configs/{SPEC_DIR[history]}/{split}.json", "--pad-obs-to", "128", "--action-dim", "56",
+           "--steps", str(steps), "--batch", str(batch), "--no-amp",
+           "--history-size", str(history), "--goal-offset", "25", "--seed", str(seed),
+           "--save-every", "0", "--log-every", "500", "--out", str(out), *extra]
+    if kind != "lewm_baseline":
+        cmd += ["--embed-dim", "192", "--image-size", "0", "--n-layers", str(n_layers), "--readout-mode", readout]
+    return cmd, out
+
+
+def eval_cmd(ckpt, split, env, out, device="cuda:0", episodes=50, active=False, root=DEFAULT_ROOT):
+    base = ENV_SOURCE.get(env, env)
+    # masked cheetah shares cheetah's data; the closed-loop env name carries the condition
+    cmd = [PY, "-u", "-m", "code.eval.closed_loop", "--env", env, "--ckpt", str(ckpt),
+           "--data", str(REPO / spec_path(split, base)), "--out", str(out), "--device", device,
+           *EVAL_FLAGS, "--n-episodes", str(episodes),
+           "--cem-iters", "30" if env == "pusht" else "10"]
+    if active:
+        cmd += ["--active-goal-disp", "2", "--active-goal-cache", str(Path(root) / "_agr_cache")]
+    return cmd
+
+
+def cells(grid, split):
+    return GRIDS[grid][split]
+
+
+
+def wait_for(cond, seconds):
+    """Block until cond() holds; False if it still does not after `seconds` (0: do not wait)."""
+    deadline = time.time() + seconds
+    while not cond():
+        if time.time() >= deadline:
+            return False
+        time.sleep(30)
+    return True
+
+def cmd_train(a):
+    cmd, out = train_cmd(a.model, a.split, a.seed, a.steps, a.root, a.batch, a.history, tag=a.tag)
+    if (out / "final.pt").exists() and not a.force:
+        print(f"[skip] {out}/final.pt exists")
+        return 0
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with open(out.parent / f"train_seed{a.seed}.log", "w") as fh:
+        rc = subprocess.call(cmd, cwd=REPO, stdout=fh, stderr=subprocess.STDOUT)
+    print(f"[train] {a.model} {a.split} seed{a.seed} steps={a.steps} rc={rc} -> {out}", flush=True)
+    return rc
+
+
+def cmd_eval(a):
+    ckpt = run_dir(a.root, a.split, a.model + a.tag, a.seed) / "final.pt"
+    if not wait_for(ckpt.exists, a.wait):          # in a queue the training job may still be running
+        print(f"[fail] missing {ckpt}")
+        return 1
+    tag = "_active" if a.active else ""
+    envs = a.envs.split(",") if a.envs else cells(a.grid, a.split)
+    rc_all, done = 0, 0
+    for env in envs:
+        out = ckpt.parent / f"eval_{env}{tag}.json"
+        if out.exists() and not a.force:
+            done += 1
+            continue
+        with open(out.with_suffix(".log"), "w") as fh:
+            rc = subprocess.call(eval_cmd(ckpt, a.split, env, out, a.device, a.episodes, a.active, a.root),
+                                 cwd=REPO, stdout=fh, stderr=subprocess.STDOUT)
+        if rc != 0:
+            rc_all = rc
+            tail = open(out.with_suffix(".log"), errors="ignore").read().strip().splitlines()[-1:]
+            print(f"[eval-fail] {a.model} {a.split} {env} rc={rc}: {tail}", flush=True)
+        else:
+            done += 1
+            d = json.loads(out.read_text())
+            print(f"[eval] {a.split} {a.model} seed{a.seed} {env}{tag}: any-step SR {d['success_rate_env']:.3f} "
+                  f"(final {d['success_rate_env_final']:.3f}, n={d['n_episodes']})", flush=True)
+    return rc_all
+
+
+def cmd_floors(a):
+    """Random and zero-action references on the same cells (they do not depend on the model)."""
+    ref = run_dir(a.root, a.split, FLOOR_MODEL, 0) / "final.pt"
+    if not ref.exists():                       # any checkpoint of the split gives the CEM its shapes
+        if not wait_for(lambda: sorted((Path(a.root) / a.split).glob("*/seed_0/final.pt")), a.wait):
+            print(f"[fail] floors need one trained checkpoint under {a.root}/{a.split}")
+            return 1
+        ref = sorted((Path(a.root) / a.split).glob("*/seed_0/final.pt"))[0]
+    envs = a.envs.split(",") if a.envs else cells(a.grid, a.split)
+    out_root = Path(a.root) / "_floors"
+    rc_all = 0
+    for mode in ("random", "zero"):
+        extra = ["--repeats", str(a.repeats)] if mode == "random" else []
+        active = ["--active-goal-disp", "2", "--active-goal-cache", str(Path(a.root) / "_agr_cache")] if a.active else []
+        with open(out_root / f"{mode}_{a.split}{'_active' if a.active else ''}.log", "a") as fh:
+            rc = subprocess.call([PY, "-u", "-m", "code.scripts.extra_closed_loop_evals", "--mode", mode,
+                                  "--spec", f"configs/v4/{a.split}.json", "--ckpt", str(ref),
+                                  "--out-root", str(out_root), "--device", a.device,
+                                  "--n-episodes", str(a.episodes), "--envs", ",".join(envs), *extra, *active],
+                                 cwd=REPO, stdout=fh, stderr=subprocess.STDOUT)
+        rc_all = rc_all or rc
+        print(f"[floors] {a.split} {mode}{' active' if a.active else ''} rc={rc} -> {out_root}", flush=True)
+    return rc_all
+
+
+def cmd_plan(a):
+    """Every (model, split, seed) training job plus its e1 / e4 evaluations, one line each."""
+    for seed in a.seeds:
+        for split in a.splits:
+            for model in MODELS:
+                for job in (["train", "--model", model, "--split", split, "--seed", str(seed), "--steps", str(a.steps)],
+                            ["eval", "--model", model, "--split", split, "--seed", str(seed), "--grid", "e1"],
+                            ["eval", "--model", model, "--split", split, "--seed", str(seed), "--grid", "e4"]):
+                    print(" ".join([PY, "-m", "code.scripts.v4_run", *job, "--root", a.root]))
+    for split in a.splits:
+        print(" ".join([PY, "-m", "code.scripts.v4_run", "eval", "--split", split, "--grid", "e1", "--floors",
+                        "--root", a.root]))
+
+
+def parse_args(argv=None):
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("command", choices=["train", "eval", "plan"])
+    p.add_argument("--model", choices=list(MODELS))
+    p.add_argument("--split", choices=SPLITS)
+    p.add_argument("--splits", nargs="*", default=SPLITS, help="plan: splits to schedule")
+    p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--seeds", nargs="*", type=int, default=[0], help="plan: training seeds to schedule")
+    p.add_argument("--steps", type=int, default=40000)
+    p.add_argument("--batch", type=int, default=128)
+    p.add_argument("--history", type=int, default=1, help="context frames supervised per window (non-LeWM)")
+    p.add_argument("--grid", choices=list(GRIDS), default="e1")
+    p.add_argument("--envs", default=None, help="comma-separated closed-loop envs (default: the whole grid)")
+    p.add_argument("--episodes", type=int, default=50)
+    p.add_argument("--repeats", type=int, default=10, help="random floor: independent repeats per cell")
+    p.add_argument("--floors", action="store_true", help="eval: run the random / zero references instead")
+    p.add_argument("--active", action="store_true", help="restrict to active-motion goals (AGR)")
+    p.add_argument("--device", default="cuda:0")
+    p.add_argument("--root", default=DEFAULT_ROOT)
+    p.add_argument("--force", action="store_true")
+    p.add_argument("--wait", type=int, default=0,
+                   help="seconds to wait for a checkpoint that another queue job is still training")
+    p.add_argument("--tag", default="", help="suffix of the run directory for protocol variants (e.g. _h3)")
+    a = p.parse_args(argv)
+    if a.command != "plan":
+        if a.split is None:
+            p.error("--split is required")
+        if a.command != "eval" and a.model is None:
+            p.error("--model is required")
+    return a
+
+
+def main(argv=None):
+    a = parse_args(argv)
+    if a.command == "train":
+        return cmd_train(a)
+    if a.command == "eval":
+        return cmd_floors(a) if a.floors else cmd_eval(a)
+    cmd_plan(a)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

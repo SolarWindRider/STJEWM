@@ -30,6 +30,7 @@ import numpy as np
 import torch
 from torch.utils.data import ConcatDataset, Dataset
 
+from .frameskip import FrameSkipWindows
 from .loaders import load_dataset
 
 
@@ -198,4 +199,40 @@ def load_multi_env_dataset_from_json(
         pad_obs_to=pad_obs_to,
         action_dim_target=action_dim_target,
         seed=seed,
+    )
+
+
+def load_multi_env_frameskip_dataset(
+    env_specs: List[Dict[str, Any]],
+    stride: int,
+    n_frames: int,
+    pad_obs_to: Optional[int] = None,
+    action_dim_target: Optional[int] = None,
+) -> Dataset:
+    """Frame-skip windows over several environments (one latent step spans `stride` env steps).
+
+    Observations are zero-padded to `pad_obs_to` by the per-env loaders. Each RAW action is
+    zero-padded to `action_dim_target` before blocks are formed, so padded dimensions stay zero
+    inside every block -- the same layout the evaluation planner's hook produces.
+    """
+    children: List[Dataset] = []
+    for entry in env_specs:
+        kwargs = {k: v for k, v in entry.items() if k not in ("env_id", "max_windows")}
+        kwargs.setdefault("pad_obs_to", pad_obs_to)
+        base = load_dataset(**kwargs)
+        children.append(FrameSkipWindows(
+            base, stride=stride, n_frames=n_frames, pad_action_to=action_dim_target,
+            max_windows=entry.get("max_windows"),
+        ))
+    return ConcatDataset(children)
+
+
+def load_multi_env_frameskip_dataset_from_json(
+    json_path: str, stride: int, n_frames: int,
+    pad_obs_to: Optional[int] = None, action_dim_target: Optional[int] = None,
+) -> Dataset:
+    raw = json.loads(Path(json_path).read_text())
+    specs = raw.get("specs", []) if isinstance(raw, dict) else raw
+    return load_multi_env_frameskip_dataset(
+        specs, stride=stride, n_frames=n_frames, pad_obs_to=pad_obs_to, action_dim_target=action_dim_target,
     )

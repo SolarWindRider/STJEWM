@@ -10,7 +10,10 @@ from .loaders import (
     load_dmc, load_mujoco_3d, load_gym_live, GymLiveDataset,
     load_dataset,
 )
-from .multi_env import load_multi_env_dataset, load_multi_env_dataset_from_json
+from .multi_env import (
+    load_multi_env_dataset, load_multi_env_dataset_from_json,
+    load_multi_env_frameskip_dataset, load_multi_env_frameskip_dataset_from_json,
+)
 
 __all__ = [
     "WindowDataset", "WindowSpec",
@@ -19,4 +22,5 @@ __all__ = [
     "load_dmc", "load_mujoco_3d", "load_gym_live", "GymLiveDataset",
     "load_dataset",
     "load_multi_env_dataset", "load_multi_env_dataset_from_json",
+    "load_multi_env_frameskip_dataset", "load_multi_env_frameskip_dataset_from_json",
 ]

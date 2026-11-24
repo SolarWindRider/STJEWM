@@ -53,7 +53,8 @@ TRAINING_SOURCE_FILES = (
     "code/train/train.py",
     "code/stjewm.py",
     "code/snn_cell.py",
-    "code/lewm_transformer_baseline.py",
+    "code/lewm_baseline.py",
+    "code/data/frameskip.py",
     "code/gru_baseline.py",
     "code/mlp_baseline.py",
     "code/stacked_lif_baseline.py",
@@ -136,7 +137,8 @@ def parse_args():
                    help="Disable bf16 autocast (fp32 forward) for unstable large-scale data")
     p.add_argument("--epochs", type=int, default=3)
     p.add_argument("--batch", type=int, default=64)
-    p.add_argument("--lr", type=float, default=3e-4)
+    p.add_argument("--lr", type=float, default=None,
+                   help="AdamW learning rate (default: 5e-5 for lewm_baseline as in the paper, 3e-4 otherwise)")
     p.add_argument("--num-workers", type=int, default=0)
     p.add_argument("--save-every", type=int, default=2000)
     p.add_argument("--log-every", type=int, default=200)
@@ -171,6 +173,18 @@ def parse_args():
                    choices=["trace_only", "hidden_leak", "membrane_readout",
                             "spike_only", "rate_only", "no_trace", "raw_spike"],
                    help="STJEWM readout mode (membrane-forbidden protocol)")
+    p.add_argument("--steps", type=int, default=None,
+                   help="Optimizer-step budget. When set it replaces --epochs: the loader cycles "
+                        "until this many updates have been made.")
+    p.add_argument("--lewm-stride", type=int, default=5,
+                   help="LeWM action block: raw actions per latent step (paper frame skip).")
+    p.add_argument("--lewm-frames", type=int, default=4,
+                   help="LeWM frames per training window (paper: history 3 + 1 prediction).")
+    p.add_argument("--lewm-depth", type=int, default=6)
+    p.add_argument("--lewm-heads", type=int, default=16)
+    p.add_argument("--lewm-mlp-dim", type=int, default=2048)
+    p.add_argument("--lewm-dropout", type=float, default=0.1)
+    p.add_argument("--lewm-history", type=int, default=3)
     args = p.parse_args()
     # Validate that exactly one of --env-kind / --multi-env-spec is set
     if args.env_kind is None and args.multi_env_spec is None:
@@ -186,7 +200,7 @@ def build_model(model_kind: str, obs_dim: int, action_dim: int, n_layers: int,
                 hidden_dim: Optional[int] = None,
                 mlp_hidden: Optional[int] = None, mlp_layers: Optional[int] = None,
                 stacked_lif_layers: Optional[int] = None, stacked_lif_din: Optional[int] = None,
-                image_size: int = 0):
+                image_size: int = 0, lewm_arch: Optional[dict] = None):
     """5M-aligned builders (v0.7.14).
     All non-STJEWM baselines can be widened/deepened via per-model flags to
     match STJEWM's 5.06M trainable. STJEWM itself is fixed: 4 layers x 192
@@ -214,12 +228,11 @@ def build_model(model_kind: str, obs_dim: int, action_dim: int, n_layers: int,
             readout_mode=readout_mode,
         )
     if model_kind == "lewm_baseline":
-        from code.lewm_transformer_baseline import LeWMTransformerBaseline
-        # 5M: embed_dim=288 num_layers=3 -> 4.97M (CLI n_layers ignored; per-model fixed)
-        return LeWMTransformerBaseline(
-            state_dim=obs_dim, action_dim=action_dim,
-            embed_dim=(embed_dim or 288), num_layers=3, num_heads=8,
-            image_size=image_size,
+        # Published LeWM (predictor 10.79M of 12.69M): the baseline keeps its own size.
+        from code.lewm_baseline import LeWMStateBaseline
+        return LeWMStateBaseline(
+            state_dim=obs_dim, action_dim=action_dim, embed_dim=(embed_dim or 192),
+            **(lewm_arch or {}),
         )
     if model_kind == "gru_baseline":
         from code.gru_baseline import GRUBaseline
@@ -361,7 +374,8 @@ def train(
     """Canonical training loop.
     Loss dispatch (v0.7+): each SNN baseline uses its native loss via
     code.native_losses.NATIVE_LOSS_DISPATCH.
-        - stjewm / lewm_baseline / gru / mlp: 3-term pred + sigreg + goal
+        - lewm_baseline: published objective (next-embedding MSE + SIGReg on the planned embedding)
+        - stjewm / gru / mlp: 3-term pred + sigreg + goal
         - alif_timecell_baseline: 2-term pred + L1 spike sparsity
         - lif_transformer_baseline: 4-term pred + KL + recon + sparse
         - stacked_lif_{trace,free}: 3-term pred + sparse + action (action=0 in CEM-eval)
@@ -382,7 +396,7 @@ def train(
     print(
         f"[train/{args.model}] {model_name} params total={n_params/1e6:.2f}M "
         f"trainable={n_train/1e6:.2f}M, {n_windows_per_epoch} windows/epoch, "
-        f"batch={args.batch}, epochs={args.epochs}, lr={args.lr}, "
+        f"batch={args.batch}, steps={args.epochs * len(loader) if args.steps is None else args.steps}, lr={args.lr}, "
         f"lambda_sigreg={args.lambda_sigreg}, lambda_goal={args.lambda_goal}, "
         f"goal_offset={args.goal_offset}, history={args.history_size}",
         flush=True,
@@ -392,7 +406,13 @@ def train(
     H = args.history_size
     T_pred = min(H, args.t_pred, args.goal_offset)  # never exceed history, t_pred, or goal_offset
     losses_log = []
-    for epoch in range(args.epochs):
+    per_epoch = len(loader)
+    if per_epoch == 0:
+        raise ValueError("The training loader is empty (dataset smaller than one batch?)")
+    total_steps = args.epochs * per_epoch if args.steps is None else args.steps
+    epoch = 0
+    while step < total_steps:
+        epoch += 1
         for batch in loader:
             state = batch["state"].to(device)            # (B, W, D)
             action = batch["action"].to(device)          # (B, W, A)
@@ -416,8 +436,13 @@ def train(
                 # use their paper-native losses.
                 model_kind = args.model
                 loss_fn = NATIVE_LOSS_DISPATCH.get(model_kind, stjewm_loss)
-
-                if loss_fn is stjewm_loss:
+                if args.model == "lewm_baseline":
+                    # Published LeWM objective: prediction_terms already pairs position j with
+                    # frame j+1; SIGReg acts on the embedding that is predicted and planned with.
+                    sigreg_loss = sigreg(emb.transpose(0, 1))
+                    loss = pred_loss + args.lambda_sigreg * sigreg_loss
+                    parts = {"pred": pred_loss.item(), "sigreg": sigreg_loss.item(), "total": loss.item()}
+                elif loss_fn is stjewm_loss:
                     # 3-term JEPA loss: pred + lambda_sigreg*sigreg + lambda_goal*goal
                     sigreg_loss = sigreg(emb_pre.transpose(0, 1))
                     with torch.no_grad():
@@ -484,7 +509,7 @@ def train(
             if step % args.log_every == 0:
                 elapsed = time.time() - t0
                 speed = step / elapsed if elapsed > 0 else 0
-                eta = (args.epochs * n_windows_per_epoch / args.batch - step) / speed if speed > 0 else 0
+                eta = (total_steps - step) / speed if speed > 0 else 0
                 sparsity = 1.0 - out["spike"].float().mean().item() if "spike" in out else None
                 sparsity_str = f" sparsity={sparsity:.3f}" if sparsity is not None else ""
                 # Build a flat string from whatever loss terms are in `parts`.
@@ -496,7 +521,7 @@ def train(
                         f"{k}={p[k]:.4f}" for k in keys if k in p and p[k] is not None
                     )
                 print(
-                    f"[train/{args.model}] ep {epoch+1}/{args.epochs} step {step} "
+                    f"[train/{args.model}] ep {epoch} step {step}/{total_steps} "
                     f"{_fmt(parts)} total={loss.item():.4f} "
                     f"speed={speed:.2f}/s ETA={eta/3600:.1f}h{sparsity_str}",
                     flush=True,
@@ -516,6 +541,8 @@ def train(
                     "data_provenance": data_provenance,
                 }, ck_path)
                 print(f"[train/{args.model}] saved {ck_path}", flush=True)
+            if step >= total_steps:
+                break
     final_path = save_dir / "final.pt"
     torch.save({
         "model": model.state_dict(),
@@ -538,13 +565,33 @@ def train(
 # ============================================================
 def main():
     args = parse_args()
+    if args.lr is None:
+        args.lr = 5e-5 if args.model == "lewm_baseline" else 3e-4
+    if args.model == "lewm_baseline":
+        # Window layout: `--lewm-frames` frames; positions 0..frames-2 predict frames 1..frames-1.
+        args.history_size = args.lewm_frames - 1
+        args.t_pred = args.lewm_frames - 1
+        args.goal_offset = max(args.goal_offset, args.lewm_stride * args.lewm_frames)
     print(f"[train/{args.model}] cmd: {vars(args)}", flush=True)
     np.random.seed(args.seed)
     torch.manual_seed(args.seed)
     device = "cuda" if torch.cuda.is_available() else "cpu"
 
     # Load dataset via unified loader (specialist OR generalist)
-    if args.multi_env_spec is not None:
+    if args.model == "lewm_baseline":
+        # One LeWM latent step spans `--lewm-stride` environment steps: frame-skip windows.
+        from code.data.frameskip import FrameSkipWindows
+        if args.multi_env_spec is not None:
+            from code.data import load_multi_env_frameskip_dataset_from_json
+            ds = load_multi_env_frameskip_dataset_from_json(
+                args.multi_env_spec, stride=args.lewm_stride, n_frames=args.lewm_frames,
+                pad_obs_to=args.pad_obs_to, action_dim_target=args.action_dim,
+            )
+        else:
+            base = load_dataset(args.env_kind, path=args.data, history_size=1,
+                                goal_offset=args.goal_offset, max_windows=args.max_windows)
+            ds = FrameSkipWindows(base, stride=args.lewm_stride, n_frames=args.lewm_frames)
+    elif args.multi_env_spec is not None:
         # Generalist path: union of per-env datasets, padded to common obs_dim and action_dim
         from code.data import load_multi_env_dataset_from_json
         if args.pad_obs_to is None:
@@ -599,7 +646,7 @@ def main():
         obs_dim = 3 * state_shape[-1] * state_shape[-1]
     else:
         obs_dim = state_shape[-1]
-    sample_action_dim = sample["action"].shape[-1]
+    sample_action_dim = sample["action"].shape[-1] // (args.lewm_stride if args.model == "lewm_baseline" else 1)
     # In generalist mode, --action-dim overrides whatever the data layer produced
     action_dim = args.action_dim if args.action_dim is not None else sample_action_dim
     if args.action_dim is not None and args.action_dim != sample_action_dim:
@@ -614,12 +661,8 @@ def main():
     n_layers = args.n_layers
     # Save the actual n_layers used (not the user-provided default)
     args.n_layers = n_layers
-    # Save embed_dim for eval (5M-aligned defaults: LeWM=288, others=192; CLI override wins)
-    if args.embed_dim is not None:
-        pass  # user-specified wins
-    elif args.model == "lewm_baseline":
-        args.embed_dim = 288
-    else:
+    # Save embed_dim for eval (default 192, which is also LeWM's paper value; a CLI override wins)
+    if args.embed_dim is None:
         args.embed_dim = 192
     # Detect pixel obs from sample shape. Per-sample state is (W, 3, H, W) for
     # pixel and (W, D) for state. Batched is (B, T, 3, H, W) and (B, T, D).
@@ -637,6 +680,10 @@ def main():
         image_size = getattr(args, "image_size", 0) or 0
     else:
         image_size = 0
+    lewm_arch = None
+    if args.model == "lewm_baseline":
+        lewm_arch = dict(stride=args.lewm_stride, depth=args.lewm_depth, heads=args.lewm_heads,
+                         mlp_dim=args.lewm_mlp_dim, dropout=args.lewm_dropout, history=args.lewm_history)
     model = build_model(
         args.model, obs_dim, action_dim, n_layers, args.readout_mode,
         embed_dim=args.embed_dim,
@@ -644,8 +691,16 @@ def main():
         mlp_hidden=args.mlp_hidden, mlp_layers=args.mlp_layers,
         stacked_lif_layers=args.stacked_lif_layers, stacked_lif_din=args.stacked_lif_din,
         image_size=image_size,
+        lewm_arch=lewm_arch,
     ).to(device)
     assert_model_compatible(model)
+    if args.model == "lewm_baseline":
+        from code.data.frameskip import pooled_input_stats
+        stats = pooled_input_stats(ds)
+        model.set_input_stats(**stats)
+        print(f"[train/{args.model}] input standardisation (per raw dim): "
+              f"obs_std[:6]={np.round(stats['obs_std'][:6], 4).tolist()} act_std={np.round(stats['act_std'], 4).tolist()}",
+              flush=True)
 
     save_dir = Path(args.out)
     save_dir.mkdir(parents=True, exist_ok=True)

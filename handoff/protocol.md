@@ -138,7 +138,20 @@ state H=25×2 段 vs pixel H=5×10 段:跨模态差异同时受视觉输入与�
 3. **成功判定**:我们的 DMC 环境 `step()` 不因到达而终止,`eval_closed_loop` 只在第 50 步**末态**判定;官方为预算内**任一时刻** `terminated`。
 4. **初态**:DMC 数据集只存 qpos,`_set_env_state` 把速度清零;目标却是带真实速度的轨迹 25 步之后的 qpos。结果:运动环境里多数目标不可达,另一批环境里多数目标起点即已成功(数字见 `audit.md` v9 §4)。需要带 qvel 的数据。
 5. **规划时的滚动结构**:我们逐环境步做 25 次 latent 转移(单步监督、history 1、开环);官方每个 latent 转移覆盖 5 个环境步,25 步规划只有 5 次转移。
-6. **LeWM 基线结构**:`code/lewm_transformer_baseline.py` 的编码器尾部与预测器共用同一组权重,AdaLN 条件是状态嵌入,动作嵌入进入残差流,SIGReg 加在 `emb_pre`。官方:独立预测器、动作只经 AdaLN、SIGReg 与预测/规划用同一个嵌入。→ 我们的版本学不到动力学(单步 latent 预测 R²<0)。
+6. **LeWM 基线结构**:`code/lewm_transformer_baseline.py`(已删除)的编码器尾部与预测器共用同一组权重,AdaLN 条件是状态嵌入,动作嵌入进入残差流,SIGReg 加在 `emb_pre`。官方:独立预测器、动作只经 AdaLN、SIGReg 与预测/规划用同一个嵌入。→ 我们的版本学不到动力学(单步 latent 预测 R²<0)。**已于 2026-11-25 替换为 `code/lewm_baseline.py`(§8)。**
 7. **已验证正确**:环境封装、状态恢复、目标设定、成功判定与 episode 循环(官方权重 + 官方规划器走我们的 `PushTEnv` 循环 86–90%,官方循环 88%)。
 
 **指标出处**:论文只报告环境原生成功率;"LeWM-SR = cos_dist<0.1" 是本机复现代理自创,不得归于 LeWM。
+
+## 8. v4 协议(2026-11-25 重做;与 §1–§6 冲突之处以本节为准)
+
+§7 的六项缺陷全部按下述方式处理;入口 `code/scripts/v4_run.py`(训练配方与评测单元的唯一来源),结果根目录 `/data/lx/tmp/results/v4/`。
+
+1. **规划器(`code/core/cem.py`)**:候选动作在标准化空间提议(均值/方差 = 评测数据集的逐维动作统计),每轮首个样本取当前均值,300 样本 / 30 精英;PushT 30 次迭代,其余 10 次。模型的时间结构由模型属性决定:`action_block`(一个规划步打包的原始动作数,LeWM = 5)、`predict_context_len`(`predict` 回看的 token 数);滚动上下文在规划内按 1, 2, … 增长,位置 k 与第 k 步动作对齐。
+2. **成功**:预算内**任一时刻**满足环境原生判据即成功(`success_rate_env`);末态成功率另存为 `success_rate_env_final`(参考)。逐 episode 记录 `first_success_step`、`min_phys_dist`。
+3. **初态**:`code/scripts/collect_eval_rollouts.py` 为 13 个 DMC 环境与 Reacher 各采集 6 万步带完整仿真状态的评测轨迹(qpos、qvel、`act`、`qacc_warmstart`),按训练数据的真实方式生成(完整关节范围重置;episode 长度 200 / 100 / 50)。评测器对 DMC / Reacher 自动改用这批数据(`data/dm_control/eval_fullstate/manifest.json`);观测仍只有 qpos,速度只用于恢复初态。恢复后回放记录动作与记录轨迹逐位一致(≤ 4e-6)。
+4. **AGR**:资格判据同步改为"零动作在预算内任一时刻都不成功";缓存键 `agr_v2_anytime`。
+5. **LeWM 基线(`code/lewm_baseline.py`)**:官方 `Predictor` / `Embedder` / BatchNorm-MLP 模块,损失 = 下一嵌入 MSE(每个位置)+ 0.09·SIGReg(加在被预测、被规划的同一嵌入上),动作块 = 5 个原始动作,预测器 history 3,学习率 5e-5;输入按训练数据逐维标准化(缓冲区随检查点保存)。12.69M 参数(官方尺寸,不参与 5M 对齐)。关卡:仓库训练器训 2 万步 + 仓库评测器 → PushT 78%。
+6. **训练数据**:每环境窗口上限 100,000(`configs/v4/`,由 `make_v4_configs.py` 生成);`configs/v4_h3/` 为 history 3 变体。其余 12 个模型的架构超参与上一代相同。
+7. **评测网格**:E1 = 每个 split 评其训练环境(100 格),E4 = 评其余环境(546 格;oodc_F3 / oodc_F2F3 的模型对 cheetah 存在配置泄漏,已排除),每格 50 episodes;随机地板(10 次重复)与零动作地板用同一批评测实例。
+8. **质检**:`code/scripts/v4_latent_qa.py` 对每个检查点报告单步 latent 预测 R²(相对"复制上一帧")与一个规划视界的开环相对误差;汇总 `code/scripts/v4_aggregate.py`。

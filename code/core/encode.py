@@ -65,7 +65,7 @@ def assert_model_compatible(model) -> None:
         model(obs: Tensor, action: Tensor) -> dict with 'emb' key
         model.predict(ctx_emb: Tensor, ctx_act: Tensor) -> Tensor
 
-    Both STJEWM and LeWMTransformerBaseline satisfy this.
+    STJEWM, LeWMStateBaseline and every other baseline satisfy this.
     """
     for m in REQUIRED_MODEL_METHODS:
         if not hasattr(model, m):
@@ -77,7 +77,7 @@ def assert_model_compatible(model) -> None:
             )
 
     # Smoke test: signature must accept at least 2 positional parameters
-    # (e.g. STJEWM uses (x, a), LeWMTransformerBaseline uses (state, action),
+    # (e.g. STJEWM uses (x, a), LeWMStateBaseline uses (state, action),
     #  both with 2 positional args). We don't enforce specific param names
     #  because they vary by model.
     import inspect

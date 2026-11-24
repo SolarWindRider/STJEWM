@@ -22,9 +22,9 @@ Workflow
 
 Mapping note
 ------------
-The on-disk directory is ``lewm_baseline_v2`` (the model itself is
-``code.lewm_transformer_baseline.LeWMTransformerBaseline``), matching the
-CLI flag ``--model lewm_baseline`` used in ``train_one.sh``.
+The LeWM baseline is ``code.lewm_baseline.LeWMStateBaseline`` (the published architecture and
+size, ~12.8M; it is deliberately NOT part of the 5M-aligned budget). Its on-disk directory is
+``lewm_baseline`` for checkpoints trained after 2026-11-24 and ``lewm_baseline_v2`` before.
 """
 from __future__ import annotations
 
@@ -118,11 +118,8 @@ def _build_stacked_lif_free(state_dim, action_dim, n_layers, embed_dim, **_ignor
 
 
 def _build_lewm(state_dim, action_dim, n_layers, embed_dim, **_ignored):
-    from code.lewm_transformer_baseline import LeWMTransformerBaseline
-    return LeWMTransformerBaseline(
-        state_dim=state_dim, action_dim=action_dim,
-        embed_dim=embed_dim, num_layers=n_layers, num_heads=8,
-    )
+    from code.lewm_baseline import LeWMStateBaseline
+    return LeWMStateBaseline(state_dim=state_dim, action_dim=action_dim, embed_dim=embed_dim)
 
 
 def _build_gru(state_dim, action_dim, n_layers, embed_dim, **_ignored):
@@ -176,9 +173,9 @@ MODELS: List[Dict[str, Any]] = [
     {"name": "stacked_lif_free", "dir": "stacked_lif_free",
      "build": _build_stacked_lif_free, "canonical": dict(CANONICAL),
      "notes": "DECOLLE LIF, free-access readout"},
-    {"name": "lewm_transformer_baseline", "dir": "lewm_baseline_v2",
+    {"name": "lewm_baseline", "dir": "lewm_baseline",
      "build": _build_lewm, "canonical": dict(LEWM_CANONICAL),
-     "notes": "LeWM-style AdaLN-zero Transformer (G16: 2 layers)"},
+     "notes": "published LeWM: official predictor modules, frame skip 5, not 5M-aligned"},
     {"name": "gru_baseline", "dir": "gru_baseline",
      "build": _build_gru, "canonical": dict(CANONICAL),
      "notes": "3-layer GRU h=576"},
@@ -339,8 +336,8 @@ def write_md(rows: List[Dict[str, Any]]) -> None:
     )
     lines.append(
         "**Source for ckpt columns** is `results/generalist_G16/<model>/seed_0/final.pt` "
-        "for each model; on-disk dir for the LeWM baseline is `lewm_baseline_v2` "
-        "(`code.lewm_transformer_baseline.LeWMTransformerBaseline`).\n"
+        "for each model; the LeWM baseline is `code.lewm_baseline.LeWMStateBaseline` "
+        "(published size, not 5M-aligned).\n"
     )
     MD_OUT.write_text("\n".join(lines) + "\n")
     print(f"[model_sizes] wrote {MD_OUT} ({len(rows)} rows)")
