@@ -59,6 +59,10 @@ def _npz_window_starts(data, window):
     return valid
 
 
+# Per-row simulator state that evaluation rollouts record next to qpos (restored at episode start)
+SIM_STATE_KEYS = ("qvel", "act", "qacc_warmstart")
+
+
 def h5_load_field(h5_path: str, field: str) -> np.ndarray:
     """Read a field from an h5 file."""
     with h5py.File(h5_path, "r", swmr=True) as f:
@@ -193,7 +197,9 @@ def load_reacher(
         env_id=env_id,
     )
     valid = _npz_window_starts(d, history_size + goal_offset + 1)
-    return WindowDataset(state, actions, spec, max_windows=max_windows, valid_starts=valid)
+    init_extra = {k: d[k][:, 0, :] for k in SIM_STATE_KEYS if k in d.files} or None
+    return WindowDataset(state, actions, spec, max_windows=max_windows, valid_starts=valid,
+                         init_extra=init_extra)
 
 
 # ============================================================
@@ -303,8 +309,9 @@ def load_dmc(
     )
     window = history_size + goal_offset + 1
     valid_starts = _npz_window_starts(d, window)
+    init_extra = {k: d[k][:, 0, :] for k in SIM_STATE_KEYS if k in d.files} or None
     return WindowDataset(obs_raw, actions, spec, max_windows=max_windows,
-                         valid_starts=valid_starts)
+                         valid_starts=valid_starts, init_extra=init_extra)
 
 
 

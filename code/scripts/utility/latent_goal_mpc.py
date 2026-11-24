@@ -35,20 +35,19 @@ from code.core.encode import encode_obs
 from code.core.envs import make_dmc_env
 from code.data import load_dataset
 from code.data.loaders import DATA_LOADER_PROTOCOL_VERSION
-from code.eval.closed_loop import _set_env_state
+from code.eval.closed_loop import EVAL_ROLLOUT_MANIFEST, _set_env_state, recorded_sim_state
 from code.scripts.event_align import build_model
 
 
-DMC_DATA = {
-    "cheetah": "data/dm_control/3d_rollouts_250k/cheetah_250k.npz",
-    "walker": "data/dm_control/3d_rollouts_250k/walker_250k.npz",
-    "finger": "data/dm_control/3d_rollouts_250k/finger_250k.npz",
-    "cartpole": "data/dm_control/cartpole_250k.npz",
-    "pendulum": "data/dm_control/pendulum_250k.npz",
-    "ball_in_cup": "data/dm_control/3d_rollouts_250k/ball_in_cup_250k.npz",
-    "hopper": "data/dm_control/3d_rollouts_250k/hopper_250k.npz",
-    "reacher": "data/dm_control/3d_rollouts_250k/reacher_250k.npz",
-}
+
+def _eval_rollout_path(sim_kind: str) -> str:
+    """Full-state evaluation rollouts (qpos + velocities): the qpos-only training files cannot restore an init state."""
+    manifest = json.loads(EVAL_ROLLOUT_MANIFEST.read_text())
+    return next(m["path"] for m in manifest.values() if m.get("sim_kind") == sim_kind)
+
+
+DMC_DATA = {kind: _eval_rollout_path(kind) for kind in (
+    "cheetah", "walker", "finger", "cartpole", "pendulum", "ball_in_cup", "hopper", "reacher")}
 
 
 def build_model_from_ckpt(ck_args: dict, state_dim: int, action_dim: int, device: str):
@@ -160,6 +159,7 @@ def run_horizon_sweep(
                 model, action_dim=native_action_dim, horizon=H,
                 n_samples=cem_samples, n_elites=cem_elites, n_iters=cem_iters,
                 history_size=history_size, device=device,
+                action_low=env.spec.action_low, action_high=env.spec.action_high,
                 predict_hook=predict_native_actions,
             )
             episode_results = []
@@ -171,7 +171,7 @@ def run_horizon_sweep(
                 # starts from the same qpos with zero velocity and a fresh clock.
                 torch.manual_seed(episode_index)
                 env.reset(seed=episode_index)
-                _set_env_state(env, init_state)
+                _set_env_state(env, init_state, sim_state=recorded_sim_state(item))
                 mujoco.mj_forward(env._model, env._data)
                 if not np.allclose(env.get_state(), init_state, rtol=0, atol=1e-6):
                     raise RuntimeError(f"{env_kind}: failed to restore episode {episode_index}")

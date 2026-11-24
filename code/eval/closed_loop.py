@@ -31,7 +31,7 @@ import torch
 
 sys.path.insert(0, "/home/lx/snn")
 
-from code.core.cem import CEM, make_native_action_predict_hook
+from code.core.cem import CEM, make_native_action_predict_hook, uniform_action_stats
 from code.core.encode import encode_history, encode_obs
 from code.core.envs import (
     PushTEnv, TwoRoomEnv, OGBCubeEnv, OGBenchSceneEnv, ReacherEnv,
@@ -116,7 +116,7 @@ class ClosedLoopResult:
     success_rate_lewm_std: float
     success_rate_lewm_005: float = 0.0  # mean(cos_dist < 0.05) — calibrated threshold
     success_rate_lewm_001: float = 0.0  # mean(cos_dist < 0.01) — strict threshold
-    success_rate_env: float = 0.0          # mean(env-native success)
+    success_rate_env: float = 0.0          # env-native success at ANY step within the budget
     success_rate_env_std: float = 0.0
     mean_cos_dist: float = 0.0
     mean_cos_dist_std: float = 0.0
@@ -124,6 +124,9 @@ class ClosedLoopResult:
     mean_phys_dist_std: float = 0.0
     mean_reward: float = 0.0
     mean_reward_std: float = 0.0
+    success_rate_env_final: float = 0.0    # success at the FINAL state only (reference)
+    mean_min_phys_dist: float = 0.0        # smallest goal distance reached within the budget
+    mean_min_phys_dist_std: float = 0.0
     per_seed: List[Dict] = field(default_factory=list)
     per_episode: List[Dict] = field(default_factory=list)
     wall_time_sec: float = 0.0
@@ -179,6 +182,12 @@ def eval_closed_loop(
     action_high = physical_env.spec.action_high
     if model_action_dim is None:
         model_action_dim = getattr(model, "action_dim", action_dim)
+    # Temporal structure of the plan is a property of the MODEL; the environment-side protocol
+    # (budget, replanning points, success rule) is identical for every model.
+    action_block = int(getattr(model, "action_block", 1))        # raw actions bundled per plan step
+    context_len = int(getattr(model, "predict_context_len", 1))  # tokens `predict` looks back over
+    if action_block < 1 or horizon % action_block:
+        raise ValueError(f"horizon={horizon} must be a positive multiple of the model's action_block={action_block}")
     effective_goal_offset = goal_offset_override if goal_offset_override is not None else goal_offset
     ds, state_dim = _load_eval_dataset(
         physical_env, data_path, history_size, effective_goal_offset,
@@ -241,7 +250,7 @@ def eval_closed_loop(
 
         cache_file = None
         if active_goal_cache:
-            key_src = json.dumps([env.spec.env_id, str(data_path), int(effective_goal_offset),
+            key_src = json.dumps(["agr_v2_anytime", env.spec.env_id, str(data_path), int(effective_goal_offset),
                                   int(history_size), float(active_goal_disp), int(eval_budget)])
             cache_file = Path(active_goal_cache) / (hashlib.md5(key_src.encode()).hexdigest()[:16] + ".json")
             if cache_file.exists():
@@ -263,19 +272,23 @@ def eval_closed_loop(
                     continue
                 n_d0 += 1
                 env.reset(seed=int(i))
-                _set_env_state(env, s0, sim_state=item.get("sim_state"))
+                _set_env_state(env, s0, sim_state=recorded_sim_state(item))
+                zero_already = False
                 for _ in range(eval_budget):
                     obs, reward, done, info = env.step(zero_action)
+                    if pe.check_success(physical_state(), g0)[0]:   # reached at ANY step of the budget
+                        zero_already = True
+                        break
                     if done:
                         break
-                if pe.check_success(physical_state(), g0)[0]:
+                if zero_already:
                     n_zero_ok += 1
                     continue
                 qualifying.append(i)
                 if len(qualifying) >= 200 or n_d0 >= 4000:
                     break
             active_goal_info = {
-                "protocol": "active_motion_goal_v1",
+                "protocol": "active_motion_goal_v2_anytime",
                 "min_goal_displacement_tol": float(active_goal_disp),
                 "success_tolerance": float(tol),
                 "zero_action_budget": int(eval_budget),
@@ -303,18 +316,42 @@ def eval_closed_loop(
             return cem_predict_hook(model, ctx_emb, ctx_act)
         return model.predict(ctx_emb, ctx_act)
 
+    # CEM proposals live in standardised action space: the evaluation dataset's per-dimension
+    # action mean/std set the search scale (official LeWM planner).
+    base_ds = getattr(ds, "dataset", ds)
+    recorded_actions = getattr(base_ds, "actions", None)
+    if recorded_actions is not None and len(recorded_actions) and np.shape(recorded_actions)[1] == action_dim:
+        act_mean = np.asarray(recorded_actions, dtype=np.float64).mean(axis=0)
+        act_std = np.asarray(recorded_actions, dtype=np.float64).std(axis=0)
+        proposal_stats = "evaluation_dataset"
+    else:
+        act_mean, act_std = uniform_action_stats(action_low, action_high)
+        proposal_stats = "uniform_over_action_bounds"
+    if (act_std <= 1e-6).any():        # a dimension the data never varies is not explored
+        act_std = np.where(act_std <= 1e-6, 1e-3, act_std)
     cem = CEM(
-        model, action_dim=action_dim, horizon=horizon,
+        model, action_dim=action_dim, horizon=horizon // action_block,
         n_samples=cem_samples, n_elites=cem_elites, n_iters=cem_iters,
-        history_size=history_size, device=device,
+        history_size=context_len, device=device,
         predict_hook=make_native_action_predict_hook(
-            model_action_dim, action_low, action_high, device, predict_for_step,
+            model_action_dim, action_low, action_high, device, predict_for_step, action_block=action_block,
         ),
+        action_mean=act_mean, action_std=act_std, action_low=action_low, action_high=action_high,
+        action_block=action_block,
     )
     model.eval()
     wall_t0 = time.time()
     per_seed_results = []
     per_episode_all = []
+
+    def goal_distance(state, goal):
+        """(success, distance) in env-native units; Reacher compares the two joint angles only."""
+        if isinstance(physical_env, ReacherEnv):
+            from code.core.envs.dmc_env import DMC_ENVS
+            d = float(np.linalg.norm(np.asarray(state)[:2] - np.asarray(goal)[:2]) / np.sqrt(2))
+            return d < DMC_ENVS["reacher"][4], d
+        ok, d = physical_env.check_success(state, goal)
+        return bool(ok), float(d)
 
     for seed in range(seed_start, seed_start + n_seeds):
         torch.manual_seed(seed)
@@ -328,7 +365,7 @@ def eval_closed_loop(
             goal_state = np.asarray(item["goal_state"], dtype=np.float32)[:native_state_dim] * state_scale
             episode_seed = int(ep_idx) + seed * 1000
             env.reset(seed=episode_seed)
-            _set_env_state(env, init_state, sim_state=item.get("sim_state"))
+            _set_env_state(env, init_state, sim_state=recorded_sim_state(item))
             restored = physical_state()
             if isinstance(physical_env, PushTEnv):
                 physical_env._env.unwrapped._set_goal_state(goal_state)
@@ -339,6 +376,8 @@ def eval_closed_loop(
             actions_taken = 0
             planning_calls = 0
             episode_reward = 0.0
+            min_dist = float("inf")
+            first_success_step = None            # None = the goal was never reached within the budget
             t_start = time.time()
             done = False
             final_observed_state = env.get_state()
@@ -351,11 +390,16 @@ def eval_closed_loop(
                 if not torch.isfinite(seq).all():
                     raise FloatingPointError(f"CEM returned non-finite controls for {env.spec.env_id}")
                 planning_calls += 1
+                seq = seq.reshape(horizon, action_dim)   # plan steps -> raw actions (action_block bundled)
                 for candidate in seq[:min(horizon, eval_budget - actions_taken)].cpu().numpy():
                     action = np.clip(candidate, action_low, action_high).astype(np.float32, copy=False)
                     obs, reward, done, info = env.step(action)
                     actions_taken += 1
                     episode_reward += float(reward)
+                    reached, dist_now = goal_distance(physical_state(), goal_state)
+                    min_dist = min(min_dist, dist_now)
+                    if reached and first_success_step is None:
+                        first_success_step = actions_taken
                     final_observed_state = observation_state(obs)
                     history_states = history_states[1:] + [model_state(final_observed_state)]
                     if done:
@@ -369,14 +413,9 @@ def eval_closed_loop(
             )
             cos = torch.nn.functional.cosine_similarity(z_final.unsqueeze(0), z_goal.unsqueeze(0))
             cos_dist = float((1.0 - cos.item()) / 2.0)
-            if isinstance(physical_env, ReacherEnv):
-                # This benchmark asks for the sampled future configuration,
-                # not equality of the unchanged/synthetic target coordinates.
-                from code.core.envs.dmc_env import DMC_ENVS
-                phys_dist = float(np.linalg.norm(final_state[:2] - goal_state[:2]) / np.sqrt(2))
-                env_success = phys_dist < DMC_ENVS["reacher"][4]
-            else:
-                env_success, phys_dist = physical_env.check_success(final_state, goal_state)
+            final_success, phys_dist = goal_distance(final_state, goal_state)
+            env_success = first_success_step is not None       # success at ANY step of the budget
+            min_dist = min(min_dist, phys_dist)
             if not np.isfinite([cos_dist, phys_dist, episode_reward]).all():
                 raise FloatingPointError(f"Non-finite terminal metrics for {env.spec.env_id}")
             ep_dict = {
@@ -393,6 +432,9 @@ def eval_closed_loop(
                 "lewm_success_at_005": cos_dist < 0.05,
                 "lewm_success_at_001": cos_dist < 0.01,
                 "env_success": bool(env_success),
+                "env_success_final": bool(final_success),
+                "first_success_step": first_success_step,
+                "min_phys_dist": float(min_dist),
                 "phys_dist": float(phys_dist),
                 "plan_time_sec": plan_time,
                 "episode_reward": episode_reward,
@@ -411,8 +453,10 @@ def eval_closed_loop(
             "success_rate_lewm_005": float(np.mean([e["lewm_success_at_005"] for e in seed_episodes])),
             "success_rate_lewm_001": float(np.mean([e["lewm_success_at_001"] for e in seed_episodes])),
             "success_rate_env": float(np.mean([e["env_success"] for e in seed_episodes])),
+            "success_rate_env_final": float(np.mean([e["env_success_final"] for e in seed_episodes])),
             "mean_cos_dist": float(np.mean([e["cos_dist"] for e in seed_episodes])),
             "mean_phys_dist": float(np.mean([e["phys_dist"] for e in seed_episodes])),
+            "mean_min_phys_dist": float(np.mean([e["min_phys_dist"] for e in seed_episodes])),
             "mean_reward": float(np.mean([e["episode_reward"] for e in seed_episodes])),
         })
 
@@ -453,7 +497,7 @@ def eval_closed_loop(
             comparison_dim=1,
         )
     protocol = {
-        "version": 2, "cem_cost": "squared_l2",
+        "version": 3, "cem_cost": "squared_l2",
         "data_loader_protocol": getattr(
             getattr(ds, "dataset", ds), "data_protocol_version", DATA_LOADER_PROTOCOL_VERSION,
         ),
@@ -465,12 +509,20 @@ def eval_closed_loop(
         "initialization": (
             "recorded simulator phase, true cue and prior decision state"
             if getattr(physical_env, "ENV_KIND", None) == "delayed_t_maze"
-            else "offline native state; unrecorded velocities zero"
+            else "recorded native state together with its recorded velocities"
         ),
         "goal_definition": getattr(
             getattr(ds, "dataset", ds), "goal_definition", "same-episode state at t+goal_offset",
         ),
+        "init_goal_data": getattr(getattr(ds, "dataset", ds), "init_goal_data", data_path),
         "replanning": "observed history after executing up to H actions",
+        "success_rule": "env-native success at ANY step within the eval budget",
+        "cem_proposal": {
+            "space": "standardised actions", "statistics": proposal_stats,
+            "sigma_init": float(cem.sigma_init),
+        },
+        "action_block": action_block,
+        "predict_context_len": context_len,
         "physical_success": physical_metric,
         "timed_intervention": step_predict_hook is not None,
     }
@@ -507,6 +559,9 @@ def eval_closed_loop(
         mean_cos_dist_std=std_metric("mean_cos_dist"),
         mean_phys_dist=mean_metric("mean_phys_dist"),
         mean_phys_dist_std=std_metric("mean_phys_dist"),
+        success_rate_env_final=mean_metric("success_rate_env_final"),
+        mean_min_phys_dist=mean_metric("mean_min_phys_dist"),
+        mean_min_phys_dist_std=std_metric("mean_min_phys_dist"),
         mean_reward=mean_metric("mean_reward"), mean_reward_std=std_metric("mean_reward"),
         per_seed=per_seed_results, per_episode=per_episode_all,
         wall_time_sec=time.time() - wall_t0,
@@ -517,6 +572,30 @@ def eval_closed_loop(
 # ============================================================
 # Helpers
 # ============================================================
+EVAL_ROLLOUT_MANIFEST = Path("/home/lx/snn/data/dm_control/eval_fullstate/manifest.json")
+
+
+def _resolve_eval_data(env: BaseEnv, data_path: str) -> str:
+    """Evaluation rollouts for simulator environments.
+
+    DMC / Reacher goals are states a real trajectory reached 25 steps after the init state, so the
+    init state must be restored with its velocities (and muscle activation, solver warm start).
+    The training datasets store qpos only; evaluation therefore always samples init/goal pairs from
+    the full-state rollouts written by ``code.scripts.collect_eval_rollouts``.
+    """
+    if not str(data_path).endswith(".npz"):
+        return data_path
+    sim_kind = getattr(env, "_env_kind", None) or ("reacher" if isinstance(env, ReacherEnv) else None)
+    if sim_kind is None:
+        return data_path
+    manifest = json.loads(EVAL_ROLLOUT_MANIFEST.read_text())
+    matches = [m for m in manifest.values()
+               if m.get("sim_kind") == sim_kind and m["obs_dim"] == env.spec.obs_dim]
+    if len(matches) != 1:
+        raise ValueError(f"{env.spec.env_id}: expected one full-state evaluation rollout set, found {len(matches)}")
+    return matches[0]["path"]
+
+
 def _load_eval_dataset(env, data_path, history_size, goal_offset, split: str = "in_dist",
                        pad_obs_to: Optional[int] = None):
     """Load the eval dataset for sampling init/goal pairs.
@@ -533,6 +612,7 @@ def _load_eval_dataset(env, data_path, history_size, goal_offset, split: str = "
             return ds, ds.spec.obs_dim
         raise ValueError(f"Offline init/goal data is required for {env.spec.env_id}")
     if data_path.endswith(".npz") or data_path.endswith(".h5"):
+        data_path = _resolve_eval_data(env, data_path)
         env_id = env.spec.env_id if hasattr(env, "spec") else None
         if _infer_env_kind(env) == "delayed_t_maze":
             from code.data.delayed_t_maze import load_delayed_t_maze
@@ -544,6 +624,7 @@ def _load_eval_dataset(env, data_path, history_size, goal_offset, split: str = "
             ds = load_dataset(_infer_env_kind(env), path=data_path,
                               history_size=history_size, goal_offset=goal_offset,
                               pad_obs_to=pad_obs_to, env_id=env_id)
+        ds.init_goal_data = data_path
         spec_dim = ds.spec.obs_dim
         # B4: OOD split for held-out goal states
         if split == "unseen_goal" and hasattr(ds, "spec"):
@@ -583,6 +664,38 @@ def _infer_env_kind(env: BaseEnv) -> str:
         return "dmc"
     return "mujoco_3d"
 
+def recorded_sim_state(item) -> dict | None:
+    """Simulator state recorded with a window beyond qpos (velocities, actuator activation, maze phase)."""
+    sim_state = dict(item.get("sim_state") or {})
+    for key in ("qvel", "act", "qacc_warmstart"):
+        if item.get(f"init_{key}") is not None:
+            sim_state[key] = np.asarray(item[f"init_{key}"], dtype=np.float32).reshape(-1)
+    return sim_state or None
+
+
+def _restore_sim_state(env: BaseEnv, sim_state: dict | None) -> None:
+    """Restore the simulator state that qpos alone does not capture.
+
+    The goal is the qpos a real trajectory reached 25 steps after the init state. With zeroed
+    velocities most locomotion goals are unreachable (replaying the recorded actions from a
+    standstill lands within tolerance for 17% of walker, 21% of hopper, 11% of quadruped and
+    0.5% of humanoid windows), so velocities are required. `act` (third-order muscle actuators:
+    dog, quadruped) and `qacc_warmstart` (contact-solver warm start) make the restore exact.
+    """
+    sim_state = sim_state or {}
+    sizes = {"qvel": env._model.nv, "act": env._model.na, "qacc_warmstart": env._model.nv}
+    if "qvel" not in sim_state:
+        raise ValueError(
+            f"{env.spec.env_id}: restoring this state needs the recorded velocities (dataset key "
+            "'qvel'); collect the evaluation rollouts with collect_eval_rollouts.py")
+    for key, size in sizes.items():
+        if key in sim_state:
+            value = np.asarray(sim_state[key], dtype=np.float64).reshape(-1)
+            if value.shape != (size,):
+                raise ValueError(f"{env.spec.env_id}: {key} has {value.shape[0]} dims, the model has {size}")
+            getattr(env._data, key)[:] = value
+
+
 def _set_env_state(env: BaseEnv, state: np.ndarray, *, sim_state: dict | None = None) -> None:
     """Restore the recorded native state without advancing simulation time."""
     import mujoco
@@ -592,6 +705,9 @@ def _set_env_state(env: BaseEnv, state: np.ndarray, *, sim_state: dict | None = 
     state = np.asarray(state, dtype=np.float32)[:env.spec.obs_dim]
     if state.shape != (env.spec.obs_dim,) or not np.isfinite(state).all():
         raise ValueError(f"Invalid initial state for {env.spec.env_id}: {state}")
+    if hasattr(env, "restore_state"):        # env-native restore (environments without a MuJoCo model)
+        env.restore_state(state, dict(sim_state or {}))
+        return
     if getattr(env, "ENV_KIND", None) == "delayed_t_maze":
         if sim_state is None:
             raise ValueError("Maze restoration requires recorded phase and hidden-cue metadata")
@@ -608,7 +724,7 @@ def _set_env_state(env: BaseEnv, state: np.ndarray, *, sim_state: dict | None = 
         return
     if isinstance(env, ReacherEnv):
         env._data.qpos[:2] = state[:2]
-        env._data.qvel[:] = 0.0
+        _restore_sim_state(env, sim_state)
         env._model.geom_pos[env._target_id, :2] = state[2:4]
         mujoco.mj_forward(env._model, env._data)
         return
@@ -617,7 +733,7 @@ def _set_env_state(env: BaseEnv, state: np.ndarray, *, sim_state: dict | None = 
             env._data.qpos[0] = float(np.arctan2(state[1], state[0]))
         else:
             env._data.qpos[:env._nq] = state[:env._nq]
-        env._data.qvel[:] = 0.0
+        _restore_sim_state(env, sim_state)
         mujoco.mj_forward(env._model, env._data)
         if isinstance(env, FlickeringDMCEnv):
             env.refresh_observation()
@@ -847,10 +963,12 @@ def main():
     with open(args.out, "x") as f:
         json.dump(asdict(result), f, indent=2, allow_nan=False)
     print(f"\n=== FINAL (closed_loop/{args.env}) ===")
-    print(f"  LeWM SR: {result.success_rate_lewm:.3f} ± {result.success_rate_lewm_std:.3f}")
-    print(f"  Env-native SR: {result.success_rate_env:.3f} ± {result.success_rate_env_std:.3f}")
+    print(f"  Latent proxy cos_dist<0.1 (legacy; not a LeWM-paper metric): "
+          f"{result.success_rate_lewm:.3f} ± {result.success_rate_lewm_std:.3f}")
+    print(f"  Env-native SR (ANY step within the budget): {result.success_rate_env:.3f} ± {result.success_rate_env_std:.3f}")
+    print(f"  Env-native SR (final state only, reference): {result.success_rate_env_final:.3f}")
     print(f"  Mean cos_dist: {result.mean_cos_dist:.4f}")
-    print(f"  Mean phys_dist: {result.mean_phys_dist:.4f}")
+    print(f"  Mean phys_dist (final state): {result.mean_phys_dist:.4f} | min reached: {result.mean_min_phys_dist:.4f}")
     print(f"  Saved to {args.out}")
 
 

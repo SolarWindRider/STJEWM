@@ -198,6 +198,7 @@ def main():
             cem = CEM(model, action_dim=action_dim_env, horizon=args.horizon,
                       n_samples=args.samples, n_elites=args.elites,
                       n_iters=args.cem_iters, history_size=1, device=args.device,
+                      action_low=env.spec.action_low, action_high=env.spec.action_high,
                       predict_hook=predict_native)
             env.reset(seed=0)
             goal_state = restore_goal(env, env_kind_native)

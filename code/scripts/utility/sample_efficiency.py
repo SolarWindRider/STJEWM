@@ -37,7 +37,7 @@ sys.path.insert(0, "/home/lx/snn")
 from code.core.encode import encode_obs
 from code.core.envs import make_dmc_env
 from code.data import load_dataset
-from code.eval.closed_loop import _set_env_state
+from code.eval.closed_loop import _set_env_state, recorded_sim_state
 from code.scripts.audited_results import TrainingAudit, heldout_native_success, require
 from code.scripts.utility.latent_goal_mpc import DMC_DATA
 
@@ -139,7 +139,7 @@ def measure_efficiency(model, env, ckpt_args, env_kind, data_fractions=(0.01, 0.
             env.reset(seed=int(ei))
             native_init = init_state_np[:env.spec.obs_dim]
             native_goal = goal_state_np[:env.spec.obs_dim]
-            _set_env_state(env, native_init)
+            _set_env_state(env, native_init, sim_state=recorded_sim_state(item))
             require(np.allclose(env.get_state(), native_init, rtol=1e-5, atol=1e-4), "Failed to restore held-out state")
             # Roll out the linear policy, re-encoding each observed state so the
             # policy actually reacts to the simulator trajectory.

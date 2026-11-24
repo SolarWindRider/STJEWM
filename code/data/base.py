@@ -51,6 +51,8 @@ class WindowDataset(Dataset):
                         with a zero-pad at the end (matching the goal step)
         - "goal_state": (obs_dim,) float — the goal state at t + goal_offset
         - "init_state": (obs_dim,) float — the state at the start of the window
+        - "init_<name>": (…) float — one row per window start for every `init_extra` array
+                         (e.g. recorded velocities "qvel" needed to restore the simulator state)
     """
 
     def __init__(
@@ -60,6 +62,7 @@ class WindowDataset(Dataset):
         spec: WindowSpec,
         max_windows: Optional[int] = None,
         valid_starts: Optional[np.ndarray] = None,
+        init_extra: Optional[dict] = None,
     ):
         # Capture pre-pad dims before any mutation
         if not spec.obs_dim_original:
@@ -81,6 +84,12 @@ class WindowDataset(Dataset):
         self.obs = obs.astype(np.float32)
         self.actions = actions.astype(np.float32)
         self.spec = spec
+        self.init_extra = {}
+        for name, array in (init_extra or {}).items():
+            array = np.asarray(array)
+            if array.shape[0] != len(obs):
+                raise ValueError(f"init_extra[{name!r}] must have one row per observation")
+            self.init_extra[name] = array
         N = len(obs)
         # Window = history_size + goal_offset, so we can have one full window
         # per starting step from t=0 to t=N-window-1.
@@ -119,9 +128,12 @@ class WindowDataset(Dataset):
         if action_window.shape[0] < window:
             pad = np.zeros((window - action_window.shape[0], self.actions.shape[1]), dtype=np.float32)
             action_window = np.concatenate([action_window, pad], axis=0)
-        return {
+        item = {
             "state": torch.from_numpy(state_window).float(),
             "action": torch.from_numpy(action_window).float(),
             "init_state": torch.from_numpy(self.obs[s]).float(),
             "goal_state": torch.from_numpy(self.obs[s + spec.goal_offset]).float(),
         }
+        for name, array in self.init_extra.items():        # per-row simulator state, e.g. "qvel"
+            item[f"init_{name}"] = torch.from_numpy(np.array(array[s], dtype=np.float32))
+        return item

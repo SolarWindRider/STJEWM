@@ -25,6 +25,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import zlib
 from dataclasses import asdict
 from pathlib import Path
 
@@ -110,18 +111,19 @@ def main() -> int:
         runs = range(args.repeats) if args.mode == "random" else range(1)
         if args.mode == "zero":
             def zero_plan(self, z_hist, z_goal):
-                return torch.zeros(self.horizon, self.action_dim)
+                return torch.zeros(self.horizon, self.step_dim)
         per_rep = []
         for rep in runs:
             hook = None
             cell_seed = None
             if args.mode == "random":
-                cell_seed = abs(hash((split_name, label, rep))) % (2 ** 31)
+                cell_seed = zlib.crc32(f"{split_name}|{label}|{rep}".encode()) % (2 ** 31)   # stable across processes
 
                 def rand_plan(self, z_hist, z_goal, _seed=cell_seed):
-                    g = torch.Generator().manual_seed(_seed + int(getattr(self, "_n_plan", 0)))
+                    device = self.low.device
+                    g = torch.Generator(device=device).manual_seed(_seed + int(getattr(self, "_n_plan", 0)))
                     self._n_plan = getattr(self, "_n_plan", 0) + 1
-                    return torch.rand(self.horizon, self.action_dim, generator=g) * 2 - 1
+                    return self.low + torch.rand(self.horizon, self.step_dim, generator=g, device=device) * (self.high - self.low)
                 CEM.plan = rand_plan
             elif args.mode == "zero":
                 CEM.plan = zero_plan
@@ -169,7 +171,7 @@ def main() -> int:
             pd = np.mean([pe["phys_dist"] for d in per_rep for pe in d["per_episode"]])
             print(f"[random] {label}: env-SR {sr:.3f} ({args.repeats}x{args.n_episodes} eps) phys_dist {pd:.3f}", flush=True)
         else:
-            print(f"[dose g={args.gamma}] {label}: env-SR {per_rep[0]['success_rate_env']:.3f}", flush=True)
+            print(f"[{args.mode}] {label}: env-SR {per_rep[0]['success_rate_env']:.3f}", flush=True)
     CEM.plan = original_plan
     return 0
 

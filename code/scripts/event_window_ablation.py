@@ -194,6 +194,7 @@ def pixel_eval(model, env_name, args, step_predict_hook=None, cem_predict_hook=N
         model, action_dim=env.spec.action_dim, horizon=args.horizon,
         n_samples=args.cem_samples, n_elites=args.cem_elites, n_iters=args.cem_iters,
         history_size=1, device=args.device,
+        action_low=env.spec.action_low, action_high=env.spec.action_high,
         predict_hook=make_native_action_predict_hook(
             model.action_dim, env.spec.action_low, env.spec.action_high,
             args.device, predict_for_step,

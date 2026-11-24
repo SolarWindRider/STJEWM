@@ -67,7 +67,8 @@ def evaluate(args):
               n_elites=args.cem_elites, n_iters=args.cem_iters, horizon=args.horizon,
               history_size=args.history_size, device=args.device,
               predict_hook=make_native_action_predict_hook(action_dim, native.spec.action_low,
-                                                           native.spec.action_high, args.device))
+                                                           native.spec.action_high, args.device),
+              action_low=native.spec.action_low, action_high=native.spec.action_high)
     per_seed, per_episode = [], []
     started = time.monotonic()
     try:

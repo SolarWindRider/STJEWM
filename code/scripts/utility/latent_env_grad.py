@@ -21,7 +21,7 @@ sys.path.insert(0, "/home/lx/snn")
 from code.core.encode import encode_history, encode_obs
 from code.core.envs import make_dmc_env
 from code.data import load_dataset
-from code.eval.closed_loop import _set_env_state
+from code.eval.closed_loop import _set_env_state, recorded_sim_state
 from code.scripts.audited_results import TrainingAudit, require
 from code.scripts.utility.latent_goal_mpc import build_model_from_ckpt, DMC_DATA
 
@@ -86,7 +86,7 @@ def measure_grad_corr(model, env, ckpt_args, env_kind, n_steps=200, device="cpu"
 
         def physical_objective(action):
             env.reset(seed=0)
-            _set_env_state(env, native_init)
+            _set_env_state(env, native_init, sim_state=recorded_sim_state(item))
             require(np.allclose(env.get_state(), native_init, rtol=1e-5, atol=1e-4), "Failed to restore derivative state")
             env.step(action)
             return -float(np.linalg.norm(env.get_state() - native_goal))
