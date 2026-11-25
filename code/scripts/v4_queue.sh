@@ -21,7 +21,8 @@ worker () {  # gpu id
     local name
     name=$(printf '%s' "$job" | md5sum | cut -c1-10)
     echo "[worker$id] START $job $(date +%T)" >> "$D"
-    CUDA_VISIBLE_DEVICES=$gpu bash -c "$job" > "$LOGS/$name.log" 2>&1
+    OMP_NUM_THREADS=${OMP_NUM_THREADS:-4} MKL_NUM_THREADS=${MKL_NUM_THREADS:-4} \
+      CUDA_VISIBLE_DEVICES=$gpu bash -c "$job" > "$LOGS/$name.log" 2>&1
     echo "[worker$id] END rc=$? log=$LOGS/$name.log $job $(date +%T)" >> "$D"
   done
 }

@@ -44,7 +44,7 @@
 1. **M4 transient(2026-10-02 已修复)**:`mech0917_transient.py` 曾漏 `load_state_dict`,M4 数字来自随机网络(旧值:trace d_peak 0.130/lewm 7.4)。已补 strict 加载并全量重测(新值见 experiments.md),旧 JSON/PNG 已被覆盖,新数据已入库(commit bbacd08 前身 1345adb)。
 2. **外部 Spiking-WM(更早,已修复)**:初版外部表在随机初始化网络上评测(strict-load 命中 0/82);修复为严格子树加载(82–96 tensors)。最终数字 ρ 0.10–0.84。**任何"早期外部对照数字"不得再现。**
 3. **潜空间质检首版(2026-11-25,先导阶段发现并修复,未进入任何正式数字)**:`build_model(state_dict=…)` 只用状态字典推断结构、不载权重;`v4_latent_qa.py` 首版建完模型没有 `load_state_dict`,评的是随机网络(R² 全负、LeWM 低至 −4 万)。修复:`code/checkpoint_io.load_trained_model`(严格载入)成为评测加载的唯一入口,`build_model` 文档字符串写明不载权重;回归测试 `code/tests/test_checkpoint_io.py`。加载后同批检查点的单步 R²(优于"复制上一帧"为正):LeWM pusht +0.79 / reacher +0.63 / cheetah +0.82 / walker +0.14,GRU −0.2…−11.8,ST-JEWM-trace −22…−139 —— 与闭环先导(仅 LeWM 学会控制)一致。
-3. **本日审计结论**(全仓 31 个 build_model 调用点):除上述两处,官方链路(eval_one.sh→closed_loop 等)全部严格加载;`ood1_path_c.py` 用 strict=False(历史 OOD Path-C 数字,若引用须注明)。
+4. **本日审计结论**(全仓 31 个 build_model 调用点):除上述三处,官方链路(eval_one.sh→closed_loop 等)全部严格加载;`ood1_path_c.py` 用 strict=False(历史 OOD Path-C 数字,若引用须注明)。
 
 ## 3. 未完成/未运行(VOID,不得写入任何主张)
 
