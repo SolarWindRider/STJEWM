@@ -153,6 +153,13 @@ def _lif_transformer_arch(state_dict):
 
 def build_model(model_name: str, state_dim: int, action_dim: int, ck_args: dict,
                 state_dict: dict | None = None):
+    """Build an untrained model whose architecture matches `state_dict` (used only to infer sizes).
+
+    This does NOT load weights. Evaluation code must call
+    `code.checkpoint_io.load_trained_model`, which wraps this builder with a strict
+    `load_state_dict` (the 2026-10-02 M4 transient and the 2026-11-25 latent-QA incidents both
+    scored random networks by forgetting the load).
+    """
     m = ck_args.get("model", model_name)
 
     # Helper: prefer state_dict-inferred value over ck_args when state_dict is given

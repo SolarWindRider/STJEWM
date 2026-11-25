@@ -36,7 +36,7 @@ sys.path.insert(0, "/home/lx/snn")
 
 from code.core.cem import CEM  # noqa: E402
 from code.eval import closed_loop as CL  # noqa: E402
-from code.scripts.event_align import build_model  # noqa: E402
+from code.checkpoint_io import load_trained_model  # noqa: E402
 
 CLO_MAP = {"cartpole_2d": "cartpole", "pendulum_2d": "pendulum",
            "humanoid_CMU": "humanoid_cmu", "humanoid_cmu": "humanoid_cmu",
@@ -52,13 +52,7 @@ def entry_names(entry):
 
 def load_model(ckpt: str, device: str):
     ck = torch.load(ckpt, map_location="cpu", weights_only=False)
-    ck_args = ck.get("args", {})
-    sd = {k.replace("_orig_mod.", ""): v for k, v in ck["model"].items()}
-    from code.checkpoint_io import infer_io_dims
-    state_dim, action_dim = infer_io_dims(sd, ck_args, state_fallback=128, action_fallback=56)
-    model = build_model(ck_args["model"], state_dim, action_dim, ck_args, state_dict=sd)
-    model.load_state_dict(sd, strict=True)
-    model.to(device).eval()
+    model, _, _ = load_trained_model(ck, state_fallback=128, action_fallback=56, device=device)
     print("[extra] trained weights loaded strictly", flush=True)
     return model, ck
 

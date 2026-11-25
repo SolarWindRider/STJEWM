@@ -210,7 +210,7 @@ def cmd_floors(a):
             print(f"[fail] floors need one trained checkpoint under {a.root}/{a.split}")
             return 1
         ref = sorted((Path(a.root) / a.split).glob("*/seed_0/final.pt"))[0]
-    envs = a.envs.split(",") if a.envs else cells(a.grid, a.split)
+    envs = a.envs.split(",") if a.envs else sorted(set(cells("e1", a.split)) | set(cells("e4", a.split)))
     out_root = Path(a.root) / "_floors"
     out_root.mkdir(parents=True, exist_ok=True)
     rc_all = 0

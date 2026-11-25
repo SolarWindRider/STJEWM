@@ -25,7 +25,6 @@ import torch
 sys.path.insert(0, "/home/lx/snn")
 
 from code.data import load_dataset  # noqa: E402
-from code.scripts.event_align import build_model  # noqa: E402
 from code.scripts.v4_run import E1, MODELS, REPO, run_dir  # noqa: E402
 
 WORKER = r'''
@@ -33,7 +32,7 @@ import json, sys
 sys.path.insert(0, "/home/lx/snn")
 import numpy as np, torch
 from code.data import load_dataset
-from code.scripts.event_align import build_model
+from code.checkpoint_io import infer_io_dims, load_trained_model
 
 def spec(split, env_id):
     raw = json.loads(open(f"/home/lx/snn/configs/v4/{split}.json").read())
@@ -41,11 +40,8 @@ def spec(split, env_id):
 
 def main(ckpt_path, split, env_id, n, device):
     ck = torch.load(ckpt_path, map_location="cpu", weights_only=False)
-    args = ck.get("args", {})
-    sd = {k.replace("_orig_mod.", ""): v for k, v in ck["model"].items()}
-    from code.checkpoint_io import infer_io_dims
+    model, args, sd = load_trained_model(ck, device=device)
     state_dim, action_dim = infer_io_dims(sd, args)
-    model = build_model(args["model"], state_dim, action_dim, args, state_dict=sd).to(device).eval()
     e = spec(split, env_id)
     kwargs = {k: v for k, v in e.items() if k not in ("env_id", "max_windows", "history_size", "goal_offset")}
     kwargs.update(history_size=1, goal_offset=25, max_windows=None, env_id=env_id)

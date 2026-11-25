@@ -2,7 +2,7 @@
 # v4 campaign queue (2026-11-25): N workers per GPU pull jobs from one file.
 #
 #   v4_queue.sh start <steps> [workers_per_gpu] [extra v4_run-plan args...]
-#   v4_queue.sh add  <more plan args, same steps>       # append jobs (e.g. more seeds)
+#   v4_queue.sh add  <plan args, incl. --steps>             # append jobs (e.g. more seeds)
 #   v4_queue.sh status | stop
 #
 # Jobs are `v4_run` calls produced by `python -m code.scripts.v4_run plan`; every job is idempotent
@@ -28,7 +28,7 @@ worker () {  # gpu id
 
 case "${1:-}" in
   start)
-    STEPS=$2; W=${3:-4}; shift 3 2>/dev/null || shift $#
+    STEPS=$2; W=${3:-8}; shift 3 2>/dev/null || shift $#
     mkdir -p "$Q" "$LOGS" 2>/dev/null; [ -d "$Q" ] && rmdir "$Q" 2>/dev/null
     touch "$Q" "$D"
     $PY -m code.scripts.v4_run plan --steps "$STEPS" --root "${ROOT:-/data/lx/tmp/results/v4}" "$@" \

@@ -881,21 +881,16 @@ def main():
     env = make_env(args.env, args.data, flicker_mask_ratio=args.flicker_mask_ratio,
                      delay_length=args.delay_length, cue_visibility=args.cue_visibility)
 
-    # Resolve architecture from trained tensors, never by trying random sizes.
-    from code.scripts.event_align import build_model
+    # Resolve the architecture from trained tensors, never by trying random sizes; weights load strictly.
+    from code.checkpoint_io import load_trained_model
     ck = torch.load(args.ckpt, map_location="cpu", weights_only=False)
-    ck_args = ck.get("args", {})
-    sd = {k.replace("_orig_mod.", ""): v for k, v in ck["model"].items()}
-    from code.checkpoint_io import infer_io_dims
-    state_dim, action_dim = infer_io_dims(
-        sd, ck_args, state_fallback=args.pad_obs_eval or env.spec.obs_dim,
-        action_fallback=args.action_dim_eval or env.spec.action_dim,
+    model, ck_args, _ = load_trained_model(
+        ck, state_fallback=args.pad_obs_eval or env.spec.obs_dim,
+        action_fallback=args.action_dim_eval or env.spec.action_dim, device=device,
     )
-    model = build_model(ck_args["model"], state_dim, action_dim, ck_args, state_dict=sd)
-    model.load_state_dict(sd, strict=True)
     if not hasattr(model, "predict_context_len"):       # no block structure: use the trained context
         model.predict_context_len = max(1, int(ck_args.get("history_size") or 1))
-    model.to(device).eval()
+    model.eval()
     print(f"[closed_loop] trained weights loaded strictly on {device}", flush=True)
 
 
