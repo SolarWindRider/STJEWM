@@ -45,6 +45,7 @@
 2. **外部 Spiking-WM(更早,已修复)**:初版外部表在随机初始化网络上评测(strict-load 命中 0/82);修复为严格子树加载(82–96 tensors)。最终数字 ρ 0.10–0.84。**任何"早期外部对照数字"不得再现。**
 3. **潜空间质检首版(2026-11-25,先导阶段发现并修复,未进入任何正式数字)**:`build_model(state_dict=…)` 只用状态字典推断结构、不载权重;`v4_latent_qa.py` 首版建完模型没有 `load_state_dict`,评的是随机网络(R² 全负、LeWM 低至 −4 万)。修复:`code/checkpoint_io.load_trained_model`(严格载入)成为评测加载的唯一入口,`build_model` 文档字符串写明不载权重;回归测试 `code/tests/test_checkpoint_io.py`。加载后同批检查点的单步 R²(优于"复制上一帧"为正):LeWM pusht +0.79 / reacher +0.63 / cheetah +0.82 / walker +0.14,GRU −0.2…−11.8,ST-JEWM-trace −22…−139 —— 与闭环先导(仅 LeWM 学会控制)一致。
 4. **本日审计结论**(全仓 31 个 build_model 调用点):除上述三处,官方链路(eval_one.sh→closed_loop 等)全部严格加载;`ood1_path_c.py` 用 strict=False(历史 OOD Path-C 数字,若引用须注明)。
+5. **NMI 正文文件丢失(2026-11-25 确认)**:`nmi_article.pdf/.tex` 在本地工作区、git 历史(filter-branch 后旧对象已 GC,GitHub 按 SHA 拉取已失效)、OBS(未开多版本)全部不存在,不可恢复。仍在的 NMI 资产:OBS `intro/` 四稿、`figs/nmi/` 全部图与图数据、仓库 `code/scripts/make_nmi_figures.py`、handoff 数据包。**若引用 NMI 正文,须基于 intro 四稿重写**。同日:中文报告 `experiment_report_full_zh.pdf/.tex` 从 git `c73f8e5` 找回并重传 OBS `paper/`;OBS 大文件(STJEWM_data.tar、pusht_expert_train.h5.zst、tworoom.h5、spiking_wm/)核对齐全。本地备份:`/home/lx/NMI_restore/`。教训:bucket 未开多版本,两次误删均不可回滚——**建议控制台开启 Multi-AZ 版本化**。
 
 ## 3. 未完成/未运行(VOID,不得写入任何主张)
 
