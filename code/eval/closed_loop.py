@@ -345,11 +345,7 @@ def eval_closed_loop(
     per_episode_all = []
 
     def goal_distance(state, goal):
-        """(success, distance) in env-native units; Reacher compares the two joint angles only."""
-        if isinstance(physical_env, ReacherEnv):
-            from code.core.envs.dmc_env import DMC_ENVS
-            d = float(np.linalg.norm(np.asarray(state)[:2] - np.asarray(goal)[:2]) / np.sqrt(2))
-            return d < DMC_ENVS["reacher"][4], d
+        """(success, distance) in env-native units."""
         ok, d = physical_env.check_success(state, goal)
         return bool(ok), float(d)
 
@@ -472,9 +468,7 @@ def eval_closed_loop(
         "definition": "environment-native success",
         "tolerance": getattr(physical_env, "_success_tol", None),
     }
-    if isinstance(physical_env, ReacherEnv):
-        physical_metric.update(definition="qpos goal RMS < tolerance", state_dim=2, tolerance=0.05)
-    elif hasattr(physical_env, "_nq"):
+    if hasattr(physical_env, "_nq"):
         physical_metric["definition"] = "qpos goal RMS < tolerance"
         if getattr(physical_env, "_expand_pendulum", False):
             physical_metric["definition"] = "goal angle distance < tolerance (radians)"

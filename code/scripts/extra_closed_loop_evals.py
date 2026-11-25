@@ -43,6 +43,13 @@ CLO_MAP = {"cartpole_2d": "cartpole", "pendulum_2d": "pendulum",
            "cheetah_velhidden": "cheetah_qpos_masked"}
 
 
+def entry_names(entry):
+    """Names of one spec entry: (dataset env_id, closed-loop kind, result label)."""
+    env_id = entry["env_id"]
+    clo = entry.get("clo_env") or env_id
+    return env_id, CLO_MAP.get(clo, clo), "cheetah_qpos_masked" if env_id == "cheetah_velhidden" else env_id
+
+
 def load_model(ckpt: str, device: str):
     ck = torch.load(ckpt, map_location="cpu", weights_only=False)
     ck_args = ck.get("args", {})
@@ -86,11 +93,9 @@ def main() -> int:
     pad_act = ck_args.get("action_dim") or 56
     original_plan = CEM.plan
     for entry in entries:
-        env_id = entry["env_id"]
-        if only and env_id not in only:
+        env_id, clo_env, label = entry_names(entry)
+        if only and not (set(entry_names(entry)) & only):   # accept dataset, closed-loop or label names
             continue
-        clo_env = CLO_MAP.get(entry.get("clo_env") or env_id, entry.get("clo_env") or env_id)
-        label = "cheetah_qpos_masked" if env_id == "cheetah_velhidden" else env_id
         data_path = entry["path"]
         goal_offset = entry.get("goal_offset", 25)
         out_dir = Path(args.out_root) / split_name / Path(args.ckpt).parts[-3] / "seed_0"

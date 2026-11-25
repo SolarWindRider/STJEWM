@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import subprocess
 import sys
 import time
@@ -100,14 +101,15 @@ def spec_path(split: str, env_id: str) -> str:
     raise KeyError(f"{env_id} is not in configs/v4/{split}.json")
 
 
-def train_cmd(model, split, seed, steps, root=DEFAULT_ROOT, batch=128, history=1, extra=(), tag=""):
+def train_cmd(model, split, seed, steps, root=DEFAULT_ROOT, batch=128, history=1, extra=(), tag="",
+              save_every=0):
     kind, readout, n_layers = MODELS[model]
     out = run_dir(root, split, model + tag, seed)
     cmd = [PY, "-u", "-m", "code.train.train", "--model", kind,
            "--multi-env-spec", f"configs/{SPEC_DIR[history]}/{split}.json", "--pad-obs-to", "128", "--action-dim", "56",
            "--steps", str(steps), "--batch", str(batch), "--no-amp",
            "--history-size", str(history), "--goal-offset", "25", "--seed", str(seed),
-           "--save-every", "0", "--log-every", "500", "--out", str(out), *extra]
+           "--save-every", str(save_every), "--log-every", "500", "--out", str(out), *extra]
     if kind != "lewm_baseline":
         cmd += ["--embed-dim", "192", "--image-size", "0", "--n-layers", str(n_layers), "--readout-mode", readout]
     return cmd, out
@@ -140,7 +142,8 @@ def wait_for(cond, seconds):
     return True
 
 def cmd_train(a):
-    cmd, out = train_cmd(a.model, a.split, a.seed, a.steps, a.root, a.batch, a.history, tag=a.tag)
+    cmd, out = train_cmd(a.model, a.split, a.seed, a.steps, a.root, a.batch, a.history, tag=a.tag,
+                         save_every=a.save_every)
     if (out / "final.pt").exists() and not a.force:
         print(f"[skip] {out}/final.pt exists")
         return 0
@@ -152,11 +155,11 @@ def cmd_train(a):
 
 
 def cmd_eval(a):
-    ckpt = run_dir(a.root, a.split, a.model + a.tag, a.seed) / "final.pt"
+    ckpt = run_dir(a.root, a.split, a.model + a.tag, a.seed) / a.ckpt
     if not wait_for(ckpt.exists, a.wait):          # in a queue the training job may still be running
         print(f"[fail] missing {ckpt}")
         return 1
-    tag = "_active" if a.active else ""
+    tag = ("_active" if a.active else "") + ("" if a.ckpt == "final.pt" else f"__{Path(a.ckpt).stem}")
     envs = a.envs.split(",") if a.envs else cells(a.grid, a.split)
     rc_all, done = 0, 0
     for env in envs:
@@ -164,12 +167,32 @@ def cmd_eval(a):
         if out.exists() and not a.force:
             done += 1
             continue
-        with open(out.with_suffix(".log"), "w") as fh:
-            rc = subprocess.call(eval_cmd(ckpt, a.split, env, out, a.device, a.episodes, a.active, a.root),
-                                 cwd=REPO, stdout=fh, stderr=subprocess.STDOUT)
+        na = out.with_name(out.name[:-len(".json")] + ".agr_na.json")
+        if a.active and na.exists() and not a.force:
+            print(f"[agr-na] {a.split} {env}: cached ({na.read_text().strip()})", flush=True)
+            continue
+        log = out.with_suffix(".log")
+        too_few = r"only (\d+) active-motion goals available"
+
+        def run_eval(episodes):
+            with open(log, "w") as fh:
+                return subprocess.call(eval_cmd(ckpt, a.split, env, out, a.device, episodes, a.active, a.root),
+                                       cwd=REPO, stdout=fh, stderr=subprocess.STDOUT)
+
+        rc = run_eval(a.episodes)
+        n_goals = re.search(too_few, log.read_text(errors="ignore")) if a.active else None
+        if n_goals and int(n_goals.group(1)) >= a.min_active:  # fewer goals than episodes: evaluate all of them
+            rc = run_eval(int(n_goals.group(1)))
+            n_goals = re.search(too_few, log.read_text(errors="ignore")) if rc else None
+        if n_goals:  # too few active goals for an episode set: the cell is not evaluable under AGR
+            out.with_name(out.name[:-len(".json")] + ".agr_na.json").write_text(
+                json.dumps({"n_qualifying": int(n_goals.group(1))}))
+            print(f"[agr-na] {a.split} {env}: {n_goals.group(1)} active goals < {a.min_active}", flush=True)
+            continue
+        text = log.read_text(errors="ignore")
         if rc != 0:
             rc_all = rc
-            tail = open(out.with_suffix(".log"), errors="ignore").read().strip().splitlines()[-1:]
+            tail = text.strip().splitlines()[-1:]
             print(f"[eval-fail] {a.model} {a.split} {env} rc={rc}: {tail}", flush=True)
         else:
             done += 1
@@ -189,6 +212,7 @@ def cmd_floors(a):
         ref = sorted((Path(a.root) / a.split).glob("*/seed_0/final.pt"))[0]
     envs = a.envs.split(",") if a.envs else cells(a.grid, a.split)
     out_root = Path(a.root) / "_floors"
+    out_root.mkdir(parents=True, exist_ok=True)
     rc_all = 0
     for mode in ("random", "zero"):
         extra = ["--repeats", str(a.repeats)] if mode == "random" else []
@@ -205,17 +229,23 @@ def cmd_floors(a):
 
 
 def cmd_plan(a):
-    """Every (model, split, seed) training job plus its e1 / e4 evaluations, one line each."""
+    """Training jobs, then the floors, then the evaluations (official-style and active-goal), one line each."""
+    def run(*job):
+        print(" ".join([PY, "-m", "code.scripts.v4_run", *job, "--root", a.root]))
+
     for seed in a.seeds:
         for split in a.splits:
             for model in MODELS:
-                for job in (["train", "--model", model, "--split", split, "--seed", str(seed), "--steps", str(a.steps)],
-                            ["eval", "--model", model, "--split", split, "--seed", str(seed), "--grid", "e1"],
-                            ["eval", "--model", model, "--split", split, "--seed", str(seed), "--grid", "e4"]):
-                    print(" ".join([PY, "-m", "code.scripts.v4_run", *job, "--root", a.root]))
-    for split in a.splits:
-        print(" ".join([PY, "-m", "code.scripts.v4_run", "eval", "--split", split, "--grid", "e1", "--floors",
-                        "--root", a.root]))
+                run("train", "--model", model, "--split", split, "--seed", str(seed), "--steps", str(a.steps))
+    for split in a.splits:  # floors first: the active-goal pass also records which cells are evaluable
+        for active in ([], ["--active"]):
+            run("eval", "--split", split, "--grid", "e1", "--floors", *active)
+    for seed in a.seeds:
+        for split in a.splits:
+            for model in MODELS:
+                for grid in ("e1", "e4"):
+                    for active in ([], ["--active"]):
+                        run("eval", "--model", model, "--split", split, "--seed", str(seed), "--grid", grid, *active)
 
 
 def parse_args(argv=None):
@@ -228,13 +258,19 @@ def parse_args(argv=None):
     p.add_argument("--seeds", nargs="*", type=int, default=[0], help="plan: training seeds to schedule")
     p.add_argument("--steps", type=int, default=40000)
     p.add_argument("--batch", type=int, default=128)
-    p.add_argument("--history", type=int, default=1, help="context frames supervised per window (non-LeWM)")
+    p.add_argument("--history", type=int, default=1,
+                   help="training only: context frames supervised per window (non-LeWM); the planner always "
+                        "starts from one observed frame (official history_len)")
+    p.add_argument("--save-every", type=int, default=0, help="trainer --save-every (intermediate checkpoints)")
+    p.add_argument("--ckpt", default="final.pt", help="checkpoint file to evaluate (e.g. step20000.pt)")
     p.add_argument("--grid", choices=list(GRIDS), default="e1")
     p.add_argument("--envs", default=None, help="comma-separated closed-loop envs (default: the whole grid)")
     p.add_argument("--episodes", type=int, default=50)
     p.add_argument("--repeats", type=int, default=10, help="random floor: independent repeats per cell")
     p.add_argument("--floors", action="store_true", help="eval: run the random / zero references instead")
     p.add_argument("--active", action="store_true", help="restrict to active-motion goals (AGR)")
+    p.add_argument("--min-active", type=int, default=20,
+                   help="AGR cells with at least this many qualifying goals are evaluated on all of them")
     p.add_argument("--device", default="cuda:0")
     p.add_argument("--root", default=DEFAULT_ROOT)
     p.add_argument("--force", action="store_true")

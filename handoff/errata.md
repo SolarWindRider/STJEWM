@@ -37,6 +37,7 @@
 | `history_size>1` 的任何训练 | **目标错位 bug(2026-11-24 已修)** | `train.py::prediction_terms`:因果输出位置 k ↔ 帧 k+1;旧代码对齐到帧 H+k,训出 H 步 ahead 预测器而规划器按单步使用。**H=1 的全部基准结果不变**(两种写法相同) |
 | "我们的 CEM 与官方一致" | **错误** | 我们在原生动作单位按 N(0,1) 提议并硬截断;官方在标准化动作空间提议。对照(直接动力学模型,PushT):20% → 36% |
 | DMC 闭环协议(末态判定;速度清零初态) | **协议缺陷(2026-11-24)** | ①成功只在第 50 步末态判定,官方语义为预算内任一时刻:fish 0→0.3–0.9、finger →≤0.5。②数据集只有 qpos → 初态速度清零:记录动作从静止重放 25 步落入容差的比例 walker 17% / hopper 21% / quadruped 11% / humanoid 0.5%。③49–100% 的目标起点即已在容差内(cartpole 49%、humanoid_cmu 82%、finger 69%、fish 89%、stacker 84%、ball_in_cup 100%) |
+| "真实 state env-SR:易环境饱和 1.0(ball_in_cup 1.0、cartpole 0.99、cheetah 0.997、finger 0.89)";"DMC/Reach 的 25 步 ≈ 0.5 秒(dt=0.02 s)" | **不是模型能力 / 错误(2026-11-25 实测)** | 速度恢复后的零动作成功率:cartpole / pendulum / ball_in_cup / walker / quadruped / humanoid_cmu / fish / stacker 1.00,finger 0.95,hopper 0.95,cheetah 0.80 —— 饱和数字是地板。根因:DMC 数据是逐物理步的满量程随机动作,各环境物理步长 1–20 ms,逐维均方根容差相对 25 步位移过松。控制结论改为只落在 PushT / TwoRoom / Reacher 与 AGR 合格格子上(protocol.md §8.9–8.10);任何 env-SR 必须与零动作 / 随机地板并列 |
 
 ## 2. 随机权重事故史(写作时防止同类错误,也可作为 rigor 叙述素材)
 

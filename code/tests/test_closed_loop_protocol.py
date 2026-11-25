@@ -234,6 +234,30 @@ class ClosedLoopProtocolTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "dims"):
             CL._set_env_state(env, qpos, sim_state={"qvel": np.array([0.3], np.float32)})
 
+    def test_reacher_goal_compares_joint_angles_and_supports_the_active_filter(self):
+        from code.core.envs.reacher_env import JOINT_TOL, ReacherEnv
+        env = ReacherEnv()
+        self.assertEqual(env._success_tol, JOINT_TOL)
+        ok, dist = env.check_success([0.0, 0.0, 1.0, 1.0], [0.03, 0.04, 1.0, 1.0])
+        self.assertTrue(ok)
+        self.assertAlmostEqual(dist, 0.05 / np.sqrt(2))
+        # the target site is not part of the goal: only the joint angles are compared
+        ok, dist = env.check_success([0.0, 0.0, 1.0, 1.0], [0.0, 0.0, -1.0, -1.0])
+        self.assertTrue(ok)
+        self.assertEqual(dist, 0.0)
+        ok, _ = env.check_success([0.0, 0.0, 1.0, 1.0], [0.06, 0.06, 1.0, 1.0])
+        self.assertFalse(ok)
+
+    def test_floor_driver_env_filter_accepts_dataset_and_closed_loop_names(self):
+        from code.scripts.extra_closed_loop_evals import entry_names
+        entry = {"env_id": "cartpole_2d"}
+        self.assertEqual(entry_names(entry), ("cartpole_2d", "cartpole", "cartpole_2d"))
+        self.assertEqual(entry_names({"env_id": "cheetah_velhidden"}),
+                         ("cheetah_velhidden", "cheetah_qpos_masked", "cheetah_qpos_masked"))
+        self.assertEqual(entry_names({"env_id": "reacher"}), ("reacher", "reacher", "reacher"))
+        self.assertTrue({"cartpole"} & set(entry_names(entry)))      # the closed-loop name the v4 grid uses
+        self.assertFalse({"pendulum"} & set(entry_names(entry)))
+
 
 class RecordedRolloutReplayTest(unittest.TestCase):
     def test_recorded_actions_replay_the_recorded_trajectory_on_locomotion_envs(self):

@@ -119,6 +119,7 @@ class TwoRoomEnv(BaseEnv):
             max_episode_steps=200,
         )
         self._current_obs: Optional[np.ndarray] = None
+        self._success_tol = 16.0  # env px: upstream stable_worldmodel TwoRoom termination distance
 
     def reset(self, seed: Optional[int] = None, **kwargs) -> Dict[str, Any]:
         out, _ = self._env.reset(seed=seed)
@@ -150,7 +151,7 @@ class TwoRoomEnv(BaseEnv):
         # (terminated = agent-to-target dist < 16.0 in env px). The previous
         # 1.0 was written as if the state were meters -- env-SR was
         # identically 0. Fixed 2026-09-04.
-        return dist < 16.0, dist
+        return dist < self._success_tol, dist
 
     def close(self):
         self._env.close()

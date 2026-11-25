@@ -22,7 +22,7 @@ from .base import BaseEnv, EnvSpec
 os.environ.setdefault("MUJOCO_GL", "egl")
 
 REACHER_XML = "/home/lx/miniconda3/envs/snn/lib/python3.10/site-packages/dm_control/suite/reacher.xml"
-TARGET_SIZE = 0.05  # 5cm — standard Reacher success threshold (DMC)
+JOINT_TOL = 0.05  # rad, RMS over the two joint angles
 
 
 class ReacherEnv(BaseEnv):
@@ -51,6 +51,8 @@ class ReacherEnv(BaseEnv):
             obs_keys=("state",),
             max_episode_steps=50,  # LeWM paper budget for Reacher
         )
+        self._nq = 2
+        self._success_tol = JOINT_TOL
 
     def reset(self, seed: Optional[int] = None, **kwargs) -> Dict[str, Any]:
         if seed is not None:
@@ -92,19 +94,14 @@ class ReacherEnv(BaseEnv):
         return float(np.linalg.norm(finger_pos - target_pos))
 
     def check_success(self, state: np.ndarray, goal_state: np.ndarray) -> Tuple[bool, float]:
-        """Reacher: fingertip-to-target distance < 5cm.
+        """Goal protocol: the two joint angles are within JOINT_TOL (RMS) of the goal state's.
 
-        state = [qpos(2), target(2)]. We don't have the fingertip position
-        directly in state; the env would need to be stepped to compute it.
-        Caller should use env-native distance from step() info.
-        For offline eval, use cosine distance as fallback.
+        state = [qpos(2), target(2)]. The target site is fixed within an episode, so the goal
+        protocol compares the joint angles (first two dims) only.
         """
-        # State-based proxy: just compare target positions
-        # (This is loose — real success requires a mujoco step, but for
-        #  offline evaluation of latent cost this is what we have.)
-        diff = state[2:4] - goal_state[2:4]
-        dist = float(np.linalg.norm(diff))
-        return dist < TARGET_SIZE, dist
+        diff = np.asarray(state, dtype=np.float64)[:2] - np.asarray(goal_state, dtype=np.float64)[:2]
+        dist = float(np.linalg.norm(diff) / np.sqrt(2))
+        return dist < self._success_tol, dist
 
     def close(self):
         pass  # mujoco has no explicit close
