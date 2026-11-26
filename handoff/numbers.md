@@ -253,3 +253,25 @@ Trace 配对差:vs GRU +2.47 [+0.49, +4.69];vs LeWM +2.72 [+0.99, +4.69];vs hidd
 | tworoom | — | 16 px | — | — | 0.15 | 0.34 | ≥200 | 0.065 |
 
 "起点已在容差内"与"25 步位移中位数 / 容差"取自评测数据(`data/dm_control/eval_fullstate/`,同一 episode 内 t 与 t+25 的 qpos)。AGR 合格目标 = 起点位移 ≥ 2 倍容差且零动作 50 步内到不了;扫描在 200 个合格目标或 4000 个位移合格候选处停止。
+
+## v4 潜空间质检 seed-0(2026-11-26;13 模型 × 99 model-split-env 格 = 1416 次测量;`handoff/latent_qa_seed0.csv`)
+
+单步 latent 预测 R²(相对"复制上一帧",>0 即优于复制)与一个规划视界的开环相对误差:
+
+| model | median R2_1step | frac R2>0 | median rollout rel err |
+|---|---|---|---|
+| stjewm_trace_only | −11.354 | 0.06 | 32.52 |
+| stjewm_spike_only | **+0.395** | **1.00** | 5.45 |
+| stjewm_rate_only | −0.759 | 0.02 | 9.57 |
+| stjewm_membrane_readout | −0.688 | 0.09 | 217.41 |
+| stjewm_no_trace | −0.688 | 0.09 | 217.41 |
+| stjewm_hidden_leak | −1.411 | 0.14 | 204.46 |
+| alif_timecell_baseline | −0.259 | 0.28 | 271376 |
+| lif_transformer_baseline | −2.123 | 0.29 | 5.22 |
+| stacked_lif_trace | **+0.473** | **1.00** | 16.29 |
+| stacked_lif_free | −60.931 | 0.00 | 45.40 |
+| gru_baseline | −5.348 | 0.03 | 74.90 |
+| mlp_baseline | −6.4e9(退化) | 0.00 | nan |
+| lewm_baseline | **+0.711** | 0.89 | **1.13** |
+
+三个结论:(1) 只有 LeWM、stacked_lif_trace、stjewm_spike_only 学到优于复制的单步潜动力学;(2) **trace 读出损害单步预测**(trace −11.4 vs spike +0.4,同核同训练),且与闭环先导一致——只有 LeWM 能控制;(3) **单步准 ≠ 能规划**:stacked_lif_trace 与 spike_only 在全部环境 R²>0 却不能控制(先导 pusht 0.05 = 地板),它们的开环漂移(5.5 / 16.3)远大于 LeWM(1.13)——规划需要的是多步动作条件化 rollout 的稳定性,不只是单步精度。另:**no_trace 与 membrane_readout 权重逐位相同**(同为 z = h_t),"6 读出"消融实际只有 5 个独立臂;mlp 的潜空间几乎不动(范数 ~0.37),其比值退化无意义。
