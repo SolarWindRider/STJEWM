@@ -80,6 +80,13 @@ def main() -> int:
     split_name = (spec_raw.get("_split_name") or spec_raw.get("split_name")
                   if isinstance(spec_raw, dict) else Path(args.spec).stem)
     entries = spec_raw.get("specs", []) if isinstance(spec_raw, dict) else spec_raw
+    by_id = {e["env_id"]: e for e in entries}
+    if isinstance(spec_raw, dict):      # held-out cells: pull sibling configs for envs this split does not train
+        for cfg in sorted(Path(args.spec).parent.glob("*.json")):
+            raw2 = json.loads(cfg.read_text())
+            for e in (raw2.get("specs", []) if isinstance(raw2, dict) else raw2):
+                by_id.setdefault(e["env_id"], e)
+    entries = list(by_id.values())
     only = set(args.envs.split(",")) if args.envs else None
     model, ck = load_model(args.ckpt, args.device)
     ck_args = ck.get("args", {})

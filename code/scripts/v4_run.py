@@ -94,11 +94,14 @@ def run_dir(root, split, model, seed):
 
 
 def spec_path(split: str, env_id: str) -> str:
-    raw = json.loads((REPO / "configs" / "v4" / f"{split}.json").read_text())
-    for entry in (raw["specs"] if isinstance(raw, dict) else raw):
-        if entry["env_id"] == env_id:
-            return entry["path"]
-    raise KeyError(f"{env_id} is not in configs/v4/{split}.json")
+    """Data path of one env_id: the split's config if it trains the env, else any v4 config
+    (held-out E4 cells evaluate the env with the data of the splits that train it)."""
+    for cfg in sorted((REPO / "configs" / "v4").glob("*.json")):
+        raw = json.loads(cfg.read_text())
+        for entry in (raw["specs"] if isinstance(raw, dict) else raw):
+            if entry["env_id"] == env_id:
+                return entry["path"]
+    raise KeyError(f"{env_id} is not in any configs/v4/*.json")
 
 
 def train_cmd(model, split, seed, steps, root=DEFAULT_ROOT, batch=128, history=1, extra=(), tag="",
