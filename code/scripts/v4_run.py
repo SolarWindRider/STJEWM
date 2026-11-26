@@ -183,16 +183,20 @@ def cmd_eval(a):
                                        cwd=REPO, stdout=fh, stderr=subprocess.STDOUT)
 
         rc = run_eval(a.episodes)
-        n_goals = re.search(too_few, log.read_text(errors="ignore")) if a.active else None
+        text = log.read_text(errors="ignore")
+        n_goals = re.search(too_few, text) if a.active else None
         if n_goals and int(n_goals.group(1)) >= a.min_active:  # fewer goals than episodes: evaluate all of them
             rc = run_eval(int(n_goals.group(1)))
-            n_goals = re.search(too_few, log.read_text(errors="ignore")) if rc else None
-        if n_goals:  # too few active goals for an episode set: the cell is not evaluable under AGR
+            text = log.read_text(errors="ignore")
+            n_goals = re.search(too_few, text) if rc else None
+        if n_goals or (a.active and rc != 0 and "no scalar success tolerance" in text):
+            # too few active goals, or the environment has no scalar tolerance: not evaluable under AGR
+            n = int(n_goals.group(1)) if n_goals else 0
+            reason = f"{n} active goals < {a.min_active}" if n_goals else "no scalar success tolerance"
             out.with_name(out.name[:-len(".json")] + ".agr_na.json").write_text(
-                json.dumps({"n_qualifying": int(n_goals.group(1))}))
-            print(f"[agr-na] {a.split} {env}: {n_goals.group(1)} active goals < {a.min_active}", flush=True)
+                json.dumps({"n_qualifying": n, "reason": reason}))
+            print(f"[agr-na] {a.split} {env}: {reason}", flush=True)
             continue
-        text = log.read_text(errors="ignore")
         if rc != 0:
             rc_all = rc
             tail = text.strip().splitlines()[-1:]
