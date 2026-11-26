@@ -13,16 +13,22 @@ The planner reads only the trace — the **membrane-forbidden protocol**.
 **Status: final repaired generation (2026-09-17) — 371-checkpoint retrain + full
 grid re-evaluation complete; see `results/journal_prep/EXP_Report.md` (v4.0).**
 
-> **⚠️ 冻结声明(2026-11-24,LeWM 核查)**:本 README 中**全部闭环 env-SR 数字**及一切以 **LeWM 为对照**的排序已冻结,不得引用(`handoff/errata.md` 第 34–39 行、`handoff/claims_evidence.md` §10、`handoff/protocol.md` §7)。
-> 原因:(1) 表里的 "LeWM" 是只训了 1 epoch / 5,000 步 / 16 环境共享 16 万样本的自写状态版,不是论文的 LeWM——13 个模型在 PushT 上的单步 latent 预测 R² 全为负;
-> (2) 我们的 CEM 在原生动作空间按 N(0,1) 提议,官方在标准化动作空间;(3) DMC 只在末态判成功;(4) DMC 数据无速度 → 初态速度清零,运动环境 80–99% 的目标不可达。
-> 已验证正确的部分:环境封装 / 状态恢复 / 成功判定 / episode 循环(官方权重 + 官方规划器走我们的循环得 88%);忠实状态版 LeWM(官方预测器模块 / 损失 / 动作块 / CEM)训 2 万步即 77%。
-> 表示层度量(div/resp/ρ、probe、rollout、SIGReg sweep)的数值本身不受影响,但其 LeWM 对照需重做后重新比较。
+> **⚠️ 闭环数字冻结(2026-11-24)→ 已于 2026-11-27 由 v4 重做取代**:v4 重做完成——忠实结构 LeWM(官方 Predictor / Embedder / 损失 / 动作块 / CEM)+ 修正协议(数据尺度 CEM 提议、预算内任一时刻成功、带速度初态、官方 history_len 滚动)。
+> 全量:13 模型 × 3 seeds × 10 splits = 208 训练 + 6124 评测单元 + 全量地板;协议见 `handoff/protocol.md` §8,数字见 `handoff/numbers.md` "v4 闭环全量结果" 与 `results/journal_prep/v4/summary.md`。
+> 下方 "Headline results (2026-09-16)" 一节的全部 env-SR / LeWM-SR / 闭环 cos 数字属于**已冻结的旧协议**,仅作历史记录;表示层度量(div/resp/ρ、probe、rollout、SIGReg sweep)本身仍有效。
+
+## v4 重跑结果(2026-11-27,统一预算 4 万步)
+
+- **目标设计勘误**:DMC 数据是逐物理步的满量程随机动作,14 个 DMC 系环境里 11 个零动作成功率 ≥ 0.80——旧 env-SR 饱和数字是地板而非模型能力;控制结论只在 PushT、TwoRoom、Reacher 与 AGR(主动目标)格子上成立,11 个平凡环境已标记。
+- **主控制指标(AGR 主动目标,62 格/模型)**:忠实 LeWM **0.408**,超出随机地板 **+21.9 pp [+14.9, +28.7]**;ST-JEWM 全部读出变体(0.122–0.201)与全部自研 SNN / 连续基线(0.122–0.206)**不超过随机地板**;paired trace−LeWM = **−21.3 pp [−28.0, −14.8]**。
+- **潜空间质检**(1416 次测量,seed-0):仅 LeWM(+0.71)/stacked_lif_trace(+0.47)/spike_only(+0.40) 单步 R² > 0;主 trace 读出 −11.4;单步精度不转化为控制(开环漂移 5.5–16.3 vs LeWM 1.13)。
+- **消融冗余**:no_trace ≡ membrane_readout(权重逐位相同,均为 z = h_t),"6 读出"实为 5 个独立臂。
+- 地板(50 eps):PushT 零动作 0.00 / 随机 0.03;TwoRoom 0.06 / 0.22;Reacher 0.06 / 0.22;delayed_t_maze AGR 不适用(无标量容差)。
 
 
 ---
 
-## Headline results (final repaired generation, 2026-09-16)
+## Headline results (final repaired generation, 2026-09-16) — 旧协议,闭环数字已冻结,仅历史记录
 
 > 371 affected checkpoints retrained (training manifest `4376bb14…`, protocol
 > `causal_grad_sigreg_B_20260916`); all evaluation grids re-run under frozen
