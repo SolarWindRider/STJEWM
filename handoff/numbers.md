@@ -275,3 +275,30 @@ Trace 配对差:vs GRU +2.47 [+0.49, +4.69];vs LeWM +2.72 [+0.99, +4.69];vs hidd
 | lewm_baseline | **+0.711** | 0.89 | **1.13** |
 
 三个结论:(1) 只有 LeWM、stacked_lif_trace、stjewm_spike_only 学到优于复制的单步潜动力学;(2) **trace 读出损害单步预测**(trace −11.4 vs spike +0.4,同核同训练),且与闭环先导一致——只有 LeWM 能控制;(3) **单步准 ≠ 能规划**:stacked_lif_trace 与 spike_only 在全部环境 R²>0 却不能控制(先导 pusht 0.05 = 地板),它们的开环漂移(5.5 / 16.3)远大于 LeWM(1.13)——规划需要的是多步动作条件化 rollout 的稳定性,不只是单步精度。另:**no_trace 与 membrane_readout 权重逐位相同**(同为 z = h_t),"6 读出"消融实际只有 5 个独立臂;mlp 的潜空间几乎不动(范数 ~0.37),其比值退化无意义。
+
+## v4 闭环全量结果(2026-11-27;13 模型 × 3 seeds × 10 splits,4627 cells;`results/journal_prep/v4/summary.md` + v4_cells.csv + v4_floors.csv)
+
+**协议**:修正后 v4(数据尺度 CEM 提议、预算内任一时刻成功、带速度初态、官方 history_len=1 滚动、预算 4 万步、E1+E4 每格 50 episodes)。三个报告集合:official_all(全部 140 格/模型)、official_informative(零动作地板 < 0.5 的 38 格/模型)、agr(主动目标 62 格/模型;PushT 无标量容差不适用、delayed_t_maze 同,均记 agr-na)。平凡环境(零动作地板 ≥ 0.5):cartpole、pendulum、ball_in_cup、finger、cheetah、walker、hopper、quadruped、humanoid_cmu、fish、stacker——其 official 数字无控制含义。全量地板(50 eps):pusht 零动作 0.00/随机 0.03;tworoom 0.06/0.22;reacher 0.06/0.22;dog 0.04/0.00;humanoid 0.00/0.00;delayed_t_maze 0.40/0.44。
+
+**AGR(62 格/模型,主控制指标)**:
+
+| model | any-step SR | 超出随机地板 [95% CI] (pp) | final-state SR |
+|---|---|---|---|
+| stjewm_trace_only | 0.195 | +0.1 [−1.2, +1.4] | 0.016 |
+| stjewm_spike_only | 0.199 | +0.1 [−1.0, +1.3] | — |
+| stjewm_rate_only | 0.201 | +0.2 [−1.2, +1.6] | 0.012 |
+| stjewm_membrane_readout / no_trace | 0.122 | −4.8 [−7.9, −1.6] | 0.009 |
+| stjewm_hidden_leak | 0.122 | −4.4 [−8.6, +0.3] | 0.005 |
+| alif_timecell_baseline | 0.181 | −1.1 [−2.9, +0.8] | 0.012 |
+| lif_transformer_baseline | 0.195 | +0.3 [−1.0, +1.7] | 0.019 |
+| stacked_lif_trace | 0.198 | +0.8 [−0.9, +2.5] | 0.020 |
+| stacked_lif_free | 0.192 | +0.3 [−1.7, +2.2] | 0.006 |
+| gru_baseline | 0.133 | −4.3 [−7.6, −1.2] | 0.005 |
+| mlp_baseline | 0.206 | +1.0 [−0.5, +2.5] | 0.014 |
+| **lewm_baseline** | **0.408** | **+21.9 [+14.9, +28.7]** | **0.141** |
+
+paired(同格同 seed,trace − model):lewm **−21.3 pp [−28.0, −14.8]**(W/T/L 10/10/42);其余模型全部 CI 跨零或为正(trace 不劣于任何 SNN/基线)。
+
+**official_informative(38 格/模型)**:除 lewm 外全部 0.114–0.137(超额 ≈ 0);lewm 0.260(+13.8 [+7.0, +21.5]);paired trace−lewm −14.0 [−21.5, −7.3]。official_all(140 格)被平凡环境支配(全部 0.55–0.73),仅作透明性报告。
+
+**头条结论(诚实负面结果)**:修正协议下,ST-JEWM 全部读出变体与全部自研 SNN/连续基线的闭环控制不超过随机地板;唯一显著高于地板的是忠实结构 LeWM(AGR +21.9 pp)。潜空间质检(同检查点)显示只有 LeWM(+0.71)/stacked_lif_trace(+0.47)/spike_only(+0.40) 单步 R²>0,而它们的开环漂移(5.5–16.3)远大于 LeWM(1.13)——单步精度不转化为控制。trace 读出的单步 R²(−11.4)显著差于 spike(+0.40)。no_trace ≡ membrane_readout(权重逐位相同),6 读出实为 5 臂。
