@@ -882,11 +882,15 @@ def main():
                      delay_length=args.delay_length, cue_visibility=args.cue_visibility)
 
     # Resolve the architecture from trained tensors, never by trying random sizes; weights load strictly.
-    from code.checkpoint_io import load_trained_model
+    from code.checkpoint_io import load_trained_model, infer_io_dims
     ck = torch.load(args.ckpt, map_location="cpu", weights_only=False)
-    model, ck_args, _ = load_trained_model(
+    model, ck_args, sd = load_trained_model(
         ck, state_fallback=args.pad_obs_eval or env.spec.obs_dim,
         action_fallback=args.action_dim_eval or env.spec.action_dim, device=device,
+    )
+    state_dim, action_dim = infer_io_dims(
+        sd, ck_args, state_fallback=args.pad_obs_eval or env.spec.obs_dim,
+        action_fallback=args.action_dim_eval or env.spec.action_dim,
     )
     if not hasattr(model, "predict_context_len"):       # no block structure: use the trained context
         model.predict_context_len = max(1, int(ck_args.get("history_size") or 1))
