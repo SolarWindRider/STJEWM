@@ -29,7 +29,8 @@ import numpy as np
 TRACE = "stjewm_trace_only"
 ORDER = [TRACE, "stjewm_spike_only", "stjewm_rate_only", "stjewm_membrane_readout", "stjewm_no_trace",
          "stjewm_hidden_leak", "alif_timecell_baseline", "lif_transformer_baseline", "stacked_lif_trace",
-         "stacked_lif_free", "gru_baseline", "mlp_baseline", "lewm_baseline"]
+         "stacked_lif_free", "gru_baseline", "mlp_baseline", "lewm_baseline",
+         "stjewm_spike_film", "stjewm_fusion_film", "stjewm_fusion_film_con", "stjewm_fusion_film_full"]
 OFFICIAL, AGR = "official", "agr"
 CLOSED_OF = {"cartpole_2d": "cartpole", "pendulum_2d": "pendulum", "humanoid_CMU": "humanoid_cmu",
              "cheetah_velhidden": "cheetah_qpos_masked"}   # floor files are named by dataset id

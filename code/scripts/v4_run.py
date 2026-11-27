@@ -47,6 +47,22 @@ MODELS = {
     "gru_baseline": ("gru_baseline", "hidden_leak", 2),
     "mlp_baseline": ("mlp_baseline", "hidden_leak", 12),
     "lewm_baseline": ("lewm_baseline", None, None),
+    # v4 improvement arms (2026-11-27): fix the measured action-insensitivity
+    # bottleneck (probe: SNN rollouts rank the recorded action sequence at
+    # chance among candidates; LeWM ranks it ~0.92-0.99).
+    "stjewm_spike_film": ("stjewm", "spike_only", 4),
+    "stjewm_fusion_film": ("stjewm", "fusion", 4),
+    "stjewm_fusion_film_con": ("stjewm", "fusion", 4),
+    "stjewm_fusion_film_full": ("stjewm", "fusion", 4),
+}
+
+# per-arm trainer flags appended verbatim by train_cmd
+EXTRA_TRAIN_FLAGS = {
+    "stjewm_spike_film": ["--action-film"],
+    "stjewm_fusion_film": ["--action-film"],
+    "stjewm_fusion_film_con": ["--action-film", "--lambda-act-contrast", "0.5"],
+    "stjewm_fusion_film_full": ["--action-film", "--lambda-act-contrast", "0.5",
+                                "--lambda-rollout", "0.3", "--rollout-k", "5"],
 }
 
 # Evaluation cells of the previous generation, verbatim: (closed-loop env, CEM iterations).
@@ -112,7 +128,8 @@ def train_cmd(model, split, seed, steps, root=DEFAULT_ROOT, batch=128, history=1
            "--multi-env-spec", f"configs/{SPEC_DIR[history]}/{split}.json", "--pad-obs-to", "128", "--action-dim", "56",
            "--steps", str(steps), "--batch", str(batch), "--no-amp",
            "--history-size", str(history), "--goal-offset", "25", "--seed", str(seed),
-           "--save-every", str(save_every), "--log-every", "500", "--out", str(out), *extra]
+           "--save-every", str(save_every), "--log-every", "500", "--out", str(out),
+           *EXTRA_TRAIN_FLAGS.get(model, ()), *extra]
     if kind != "lewm_baseline":
         cmd += ["--embed-dim", "192", "--image-size", "0", "--n-layers", str(n_layers), "--readout-mode", readout]
     return cmd, out

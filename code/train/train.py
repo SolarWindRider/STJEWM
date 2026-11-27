@@ -159,6 +159,18 @@ def parse_args():
                    help="Override for Stacked-LIF d_in specifically (default=672 trace / 640 free).")
     p.add_argument("--lambda-sigreg", type=float, default=0.09)
     p.add_argument("--lambda-goal", type=float, default=0.5)
+    p.add_argument("--action-film", action="store_true",
+                   help="STJEWM: FiLM-modulate the state pathway with an action embedding "
+                        "(multiplicative action injection; additive-only training lets "
+                        "random-action data ignore the action pathway)")
+    p.add_argument("--lambda-act-contrast", type=float, default=0.0,
+                   help="STJEWM: hinge loss requiring the true-action prediction to beat a "
+                        "shuffled-action prediction of the same states by --act-contrast-margin")
+    p.add_argument("--act-contrast-margin", type=float, default=1.0)
+    p.add_argument("--lambda-rollout", type=float, default=0.0,
+                   help="STJEWM: free-running k-step latent rollout loss (closes the "
+                        "teacher-forcing gap behind open-loop drift)")
+    p.add_argument("--rollout-k", type=int, default=5)
     p.add_argument("--goal-offset", type=int, default=5)
     p.add_argument("--history-size", type=int, default=3)
     p.add_argument("--t-pred", type=int, default=3,
@@ -171,7 +183,7 @@ def parse_args():
                    help="Max steps per collected episode (for env-based data)")
     p.add_argument("--readout-mode", type=str, default="hidden_leak",
                    choices=["trace_only", "hidden_leak", "membrane_readout",
-                            "spike_only", "rate_only", "no_trace", "raw_spike"],
+                            "spike_only", "rate_only", "no_trace", "raw_spike", "fusion"],
                    help="STJEWM readout mode (membrane-forbidden protocol)")
     p.add_argument("--steps", type=int, default=None,
                    help="Optimizer-step budget. When set it replaces --epochs: the loader cycles "
@@ -200,7 +212,8 @@ def build_model(model_kind: str, obs_dim: int, action_dim: int, n_layers: int,
                 hidden_dim: Optional[int] = None,
                 mlp_hidden: Optional[int] = None, mlp_layers: Optional[int] = None,
                 stacked_lif_layers: Optional[int] = None, stacked_lif_din: Optional[int] = None,
-                image_size: int = 0, lewm_arch: Optional[dict] = None):
+                image_size: int = 0, lewm_arch: Optional[dict] = None,
+                action_film: bool = False):
     """5M-aligned builders (v0.7.14).
     All non-STJEWM baselines can be widened/deepened via per-model flags to
     match STJEWM's 5.06M trainable. STJEWM itself is fixed: 4 layers x 192
@@ -226,6 +239,7 @@ def build_model(model_kind: str, obs_dim: int, action_dim: int, n_layers: int,
             image_size=image_size if image_size > 0 else 84,
             patch_size=14,
             readout_mode=readout_mode,
+            action_film=action_film,
         )
     if model_kind == "lewm_baseline":
         # Published LeWM (predictor 10.79M of 12.69M): the baseline keeps its own size.
@@ -462,6 +476,30 @@ def train(
                         goal_pred, goal_emb_target,
                         args.lambda_sigreg, args.lambda_goal,
                     )
+                    if args.lambda_act_contrast > 0 or args.lambda_rollout > 0:
+                        # v4 improvement arms: make the action pathway load-bearing
+                        # (contrast) and close the teacher-forcing gap (rollout).
+                        if args.lambda_act_contrast > 0:
+                            perm = torch.randperm(pred_emb.shape[0], device=device)
+                            act_s = action[:, :H][perm]
+                            emb_s = model(state[:, :H], act_s)["emb"]
+                            pred2, _ = prediction_terms(model, emb_s, act_s, H, T_pred)
+                            contrast = F.relu(args.act_contrast_margin
+                                              + F.mse_loss(pred2, tgt_emb.detach())
+                                              - pred_loss).mean()
+                            loss = loss + args.lambda_act_contrast * contrast
+                            parts["act_con"] = contrast.item()
+                        if args.lambda_rollout > 0:
+                            z_hist = emb[:, :H].clone()
+                            tot = pred_emb.new_zeros(())
+                            for j in range(args.rollout_k):
+                                a_win = action[:, j: j + H]
+                                nxt = model.predict(z_hist, a_win)[:, -1]
+                                tot = tot + F.mse_loss(nxt, tgt_emb[:, min(j, tgt_emb.shape[1] - 1)].detach())
+                                z_hist = torch.cat([z_hist[:, 1:], nxt.unsqueeze(1)], dim=1)
+                            rollout_loss = tot / args.rollout_k
+                            loss = loss + args.lambda_rollout * rollout_loss
+                            parts["rollout"] = rollout_loss.item()
                 elif loss_fn is alif_timecell_loss:
                     # 2-term: pred + L1 spike sparsity. No sigreg / no goal.
                     loss, parts = loss_fn(
@@ -516,7 +554,8 @@ def train(
                 # STJEWM/JePA: pred/sigreg/goal. ALIFTimecell: pred/sparse.
                 # LIFTransformer: pred/kl/recon/sparse. Stacked-LIF: pred/sparse/action.
                 def _fmt(p: dict) -> str:
-                    keys = ("pred", "sigreg", "goal", "sparse", "kl", "recon", "action")
+                    keys = ("pred", "sigreg", "goal", "sparse", "kl", "recon", "action",
+                            "act_con", "rollout")
                     return " ".join(
                         f"{k}={p[k]:.4f}" for k in keys if k in p and p[k] is not None
                     )
@@ -692,6 +731,7 @@ def main():
         stacked_lif_layers=args.stacked_lif_layers, stacked_lif_din=args.stacked_lif_din,
         image_size=image_size,
         lewm_arch=lewm_arch,
+        action_film=bool(getattr(args, "action_film", False)),
     ).to(device)
     assert_model_compatible(model)
     if args.model == "lewm_baseline":

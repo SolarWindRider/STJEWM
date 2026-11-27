@@ -276,6 +276,10 @@ Trace 配对差:vs GRU +2.47 [+0.49, +4.69];vs LeWM +2.72 [+0.99, +4.69];vs hidd
 
 三个结论:(1) 只有 LeWM、stacked_lif_trace、stjewm_spike_only 学到优于复制的单步潜动力学;(2) **trace 读出损害单步预测**(trace −11.4 vs spike +0.4,同核同训练),且与闭环先导一致——只有 LeWM 能控制;(3) **单步准 ≠ 能规划**:stacked_lif_trace 与 spike_only 在全部环境 R²>0 却不能控制(先导 pusht 0.05 = 地板),它们的开环漂移(5.5 / 16.3)远大于 LeWM(1.13)——规划需要的是多步动作条件化 rollout 的稳定性,不只是单步精度。另:**no_trace 与 membrane_readout 权重逐位相同**(同为 z = h_t),"6 读出"消融实际只有 5 个独立臂;mlp 的潜空间几乎不动(范数 ~0.37),其比值退化无意义。
 
+### 3-seed 扩展(2026-11-27;2664 次测量,`/data/lx/tmp/results/v4_qa/latent_qa_all.csv`)
+
+全种子跨模型中位数与逐种子稳定性(种子间无翻转):trace_only −14.0(−11.4/−45.4/−37.5)、spike_only **+0.40**(+0.40/+0.41/+0.42)、stacked_lif_trace **+0.47**(+0.47/+0.46/+0.47)、lewm **+0.61**(+0.71/+0.53/+0.53)、gru −5.35、stacked_lif_free −46.0、mlp 退化。开环漂移中位数:lewm **1.50**、spike_only 5.4、stacked_lif_trace 23.6、trace_only 137.9。**动作判别探针**(同窗口 64 候选中记录动作的排名百分位):LeWM 0.92–0.99(hit@1% 70% @pusht),全部 SNN 臂 0.44–0.58(=随机)——多步 rollout 动作响应缺失是 SNN 不能控制的直接瓶颈;由此启动 6 个改进臂(FiLM 动作调制、三源融合读出、动作对比损失、自由滚动损失;`code/scripts/v4_arms.sh`)。
+
 ## v4 闭环全量结果(2026-11-27;13 模型 × 3 seeds × 10 splits,4627 cells;`results/journal_prep/v4/summary.md` + v4_cells.csv + v4_floors.csv)
 
 **协议**:修正后 v4(数据尺度 CEM 提议、预算内任一时刻成功、带速度初态、官方 history_len=1 滚动、预算 4 万步、E1+E4 每格 50 episodes)。三个报告集合:official_all(全部 140 格/模型)、official_informative(零动作地板 < 0.5 的 38 格/模型)、agr(主动目标 62 格/模型;PushT 无标量容差不适用、delayed_t_maze 同,均记 agr-na)。平凡环境(零动作地板 ≥ 0.5):cartpole、pendulum、ball_in_cup、finger、cheetah、walker、hopper、quadruped、humanoid_cmu、fish、stacker——其 official 数字无控制含义。全量地板(50 eps):pusht 零动作 0.00/随机 0.03;tworoom 0.06/0.22;reacher 0.06/0.22;dog 0.04/0.00;humanoid 0.00/0.00;delayed_t_maze 0.40/0.44。

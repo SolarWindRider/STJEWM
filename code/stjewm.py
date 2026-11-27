@@ -70,6 +70,7 @@ class ReadoutMode(str, Enum):
     RAW_SPIKE = "raw_spike"
     RATE_ONLY = "rate_only"
     NO_TRACE = "no_trace"
+    FUSION = "fusion"
 
 
 # Back-compat alias: legacy module-level `SPIKE_ONLY` symbol now points at the
@@ -269,6 +270,7 @@ class STJEWM(nn.Module):
         image_size: int = 224,
         patch_size: int = 14,
         readout_mode: str = "hidden_leak",
+        action_film: bool = False,
     ):
         super().__init__()
         self.d_hid = d_hid
@@ -325,6 +327,29 @@ class STJEWM(nn.Module):
         else:
             self.raw_spike_proj = None
 
+        # FUSION readout: learned projection over the membrane-free variables
+        # {spikes s_t, causal rate r_t, gated trace c_t} (v4 improvement arm:
+        # single-source readouts either average the fast dynamics away
+        # (trace) or carry little state information).
+        if self.readout_mode == ReadoutMode.FUSION:
+            self.fusion_proj = nn.Linear(3 * d_hid, d_hid, bias=True)
+        else:
+            self.fusion_proj = None
+
+        # FiLM action modulation (v4 improvement arm): the additive
+        # `z_enc + a_emb` lets random-action training ignore the action
+        # pathway (probe: SNN rollouts are action-insensitive). Multiplicative
+        # per-dim modulation makes the action pathway load-bearing.
+        self.action_film = bool(action_film)
+        if self.action_film:
+            self.act_film = nn.Sequential(
+                nn.Linear(action_emb_dim, d_hid),
+                nn.SiLU(),
+                nn.Linear(d_hid, 2 * d_hid),
+            )
+        else:
+            self.act_film = None
+
         # Freeze encoder
         if freeze_encoder:
             for p in self.encoder.parameters():
@@ -336,6 +361,7 @@ class STJEWM(nn.Module):
             action_emb_dim=action_emb_dim, state_dim=state_dim,
             cell_n_layers=cell_n_layers, n_d=n_d, trace_beta=trace_beta,
             freeze_encoder=freeze_encoder, image_size=image_size, patch_size=patch_size,
+            action_film=self.action_film,
         )
 
     # ============== Encoders ==============
@@ -396,6 +422,12 @@ class STJEWM(nn.Module):
             return pooled.transpose(1, 2)
         if mode == ReadoutMode.NO_TRACE:
             return h
+        if mode == ReadoutMode.FUSION:
+            # learned projection over membrane-free variables only:
+            # [spikes s_t, causal rate r_t, gated trace c_t] -> z. No h.
+            sp_t = spike.float().transpose(1, 2)
+            rate = F.avg_pool1d(F.pad(sp_t, (3, 0)), kernel_size=4, stride=1).transpose(1, 2)
+            return self.fusion_proj(torch.cat([spike.float(), rate, trace], dim=-1))
         raise ValueError(f"Unknown readout mode: {mode}")
 
     # ============== API: match v3 exactly ==============
@@ -415,6 +447,9 @@ class STJEWM(nn.Module):
         act_emb = enc["act_emb"]   # (B, T, D)
         # A2: MultiCompStack on z_enc + a_emb
         h_in = emb + act_emb
+        if self.act_film is not None:
+            gamma, beta = self.act_film(act_emb).chunk(2, dim=-1)
+            h_in = h_in * (1.0 + gamma) + beta
         stack_out = self.stack(h_in)
         h = stack_out["h"]              # (B, T, D)
         spike = stack_out["spike"]      # (B, T, D)
@@ -444,6 +479,9 @@ class STJEWM(nn.Module):
             act_emb = self.action_encoder(ctx_act)
         # Run MultiCompStack
         h_in = ctx_emb + act_emb
+        if self.act_film is not None:
+            gamma, beta = self.act_film(act_emb).chunk(2, dim=-1)
+            h_in = h_in * (1.0 + gamma) + beta
         stack_out = self.stack(h_in)
         h = stack_out["h"]
         spike = stack_out["spike"]

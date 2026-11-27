@@ -254,6 +254,7 @@ def build_model(model_name: str, state_dim: int, action_dim: int, ck_args: dict,
         trace_beta=0.9, freeze_encoder=True,
         image_size=isz,
         readout_mode=ck_args.get("readout_mode", "hidden_leak"),
+        action_film=bool(ck_args.get("action_film", False)),
     )
 
 
