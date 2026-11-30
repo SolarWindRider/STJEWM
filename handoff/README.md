@@ -4,7 +4,7 @@
 
 ## 三条铁律
 
-1. **数字只用两代来源:(a) 最终修复代际(final repaired generation, 2026-09-16/17)**——训练 manifest `4376bb14…`、协议 `causal_grad_sigreg_B_20260916`、freeze v7;**(b) 2026-11-20~23 审计轮新增**(oodc_F1 seed1/2 的 trace/GRU/LIF-Tx、λ=0 继续训练 control 及 λ 臂闭环)——以审计包内的 manifest/SHA256 为准。此前一切代际的数字一律作废(README "Headline results" 节与 EXP_Report v4.0 已声明)。
+1. **数字只用三代来源:(a) **v4 重做代(2026-11-27)——闭环控制的唯一权威来源**(忠实 LeWM + 修正协议 + AGR 主指标;协议 `protocol.md` §8,数字 `numbers.md`"v4 闭环全量结果"与"v4 潜空间质检",表 `results/journal_prep/v4/`,原始单元 `/data/lx/tmp/results/v4`);(b) 最终修复代际(final repaired generation, 2026-09-16/17)**——表示层度量(div/resp/ρ、probe、SIGReg、FLOPs)的来源,其闭环数字已冻结;——训练 manifest `4376bb14…`、协议 `causal_grad_sigreg_B_20260916`、freeze v7;**(b) 2026-11-20~23 审计轮新增**(oodc_F1 seed1/2 的 trace/GRU/LIF-Tx、λ=0 继续训练 control 及 λ 臂闭环)——以审计包内的 manifest/SHA256 为准。此前一切代际的数字一律作废(README "Headline results" 节与 EXP_Report v4.0 已声明)。
    数字来源优先级:`results/journal_prep/` 内已入库表格 > 审计包汇总表(`/home/lx/audit_20261120/`,OBS `obs://lixiang01/STJEWM_NMI/audit/20261120/`)> `/data/lx/tmp/results/agg_final/HEADLINE_NUMBERS.md` > 各实验原始 cell JSON。**永远不要从旧草稿、旧摘要或记忆里抄数字;写作前先过一遍 `errata.md` §1(作废清单,2026-11-23 新增 12 条)。**
 
 2. **协议以 `protocol.md` 为准**(冻结常数 + 精确的 goal 构造 + success 判定)。写作中所有 Methods 描述与本目录冲突时,以本目录为准(它直接从代码 `closed_loop.py`/`cem.py`/`eval_one.sh` 核对过,包括 2026-10-02 的协议审计)。
@@ -23,7 +23,8 @@
 | `experiments.md` | 全部实验清单 E1–E14、G1/G3、P12、机制探针 S/M 系列:驱动脚本、配置、输出位置、关键数字、已知坑 |
 | `claims_evidence.md` | 主张→证据映射(分级);审稿人三个科学问题的直接回答;§6 现行五图结构(v2);**§7 2026-11 审计轮硬约束(可写/禁写/图注须改)** |
 | `errata.md` | 作废数字清单、随机权重事故史、未完成实验清单、代际纪律 |
-| `numbers.md` | 常用数字速查(每个数字标注文件出处);含 37-cell 三 seed、λ matched control、独立 probe、三 seed 动力学、剂量匹配遮蔽 |
+| `numbers.md` | 常用数字速查(每个数字标注文件出处);含 37-cell 三 seed、λ matched control、独立 probe、三 seed 动力学、剂量匹配遮蔽;**"v4 闭环全量结果"+"v4 潜空间质检"+"v4 目标设计与地板"+"v4 改进臂结果"四节(2026-11-27,闭环控制以此为准)** |
+| `latent_qa_seed0.csv` | v4 潜空间质检原始行(seed-0,1416 测量;3-seed 版 `/data/lx/tmp/results/v4_qa/latent_qa_all.csv`) |
 | `p0_audit.md` | 2026-10-21 第二轮外部审计的 7 个 P0 决议与交接材料状态 |
 
 ## 外部审稿意见的对应关系(2026-10 收到)
@@ -57,3 +58,8 @@
 - **已撤回**:"预测发散但控制成功"(实为 z* 分母塌缩)、"SNN 天然不坍缩"、"Trace 优于 LIF-Tx"、"SLIF CSR=2.8e4 为真实敏感度"、"λ=1 相对 control 额外下降"(未跨 seed 复现)。
 - **全部遗留实验已于 2026-11-23 补齐**(随机/零动作参照、剂量响应、E9 扩样、λ 多 seed、P13 多 epoch、G2 事件 AUROC、utility 4 driver 含 18 个新训 ckpt、P22 零动作操作化、E4 审计),清单见 `experiments.md` 末表;仍不存在的只有"需主动运动的 goal 协议"与"固定权重 readout 交换"(`errata.md` §3)。
 - **面板现行版**:`/home/lx/figs_nmi/20261120/` 的 `fig4b_panel_v3.*` 与 `fig5b_panel_v2.*`;其余面板沿用;审计汇总表入库副本在 `verification_bundle/audit_20261120/`。
+
+
+## v4 重做(2026-11-25~27,必读;细节 `protocol.md` §8、`claims_evidence.md` §11、`numbers.md`)
+
+2026-11-24 冻结的全部闭环数字已被 **v4 重做**取代并解除冻结:忠实结构 LeWM 基线(12.69M,关卡 PushT 78%)+ 修正协议(标准化 CEM 提议、任一时刻成功、带速度初态、官方滚动结构)+ 目标设计勘误(14 个 DMC 系环境里 11 个零动作即达,11 个平凡环境已标记;控制结论只在 PushT/TwoRoom/Reacher + AGR 主动目标格上成立)。头条:AGR 主动目标(62 格/模型)上,ST-JEWM 全部读出(0.122–0.201)与全部自研 SNN/连续基线(0.122–0.206)不超过随机地板;忠实 LeWM 0.408(+21.9 pp [+14.9, +28.7]);paired trace−LeWM −21.3 pp [−28.0, −14.8]。潜空间质检:仅 LeWM(+0.61 中位)/stacked_lif_trace(+0.47)/spike_only(+0.40)单步 R²>0(3 seeds 无翻转);动作判别探针把 SNN 不能控制的瓶颈定位到"多步 rollout 对动作无响应"(排名=随机),四个机制修复臂(FiLM/融合读出/对比 hinge/自由滚动)已实测失败(负结果,见 `numbers.md`"v4 改进臂结果")。中文报告 v4 重做版:`obs://lixiang01/STJEWM_NMI/paper/experiment_report_v4.{pdf,tex}`。

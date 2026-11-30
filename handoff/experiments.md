@@ -89,3 +89,9 @@
 | E4 held-out 审计 | 546 cells → 520 clean | — | `e4_per_model_ci.csv`、`e4_leaked_cell_ids.json` | 26 cells spec 泄漏;Trace 0.305 [0.19,0.43] |
 | 主动运动目标协议 AGR(2026-11-24) | 13 模型 × 各自 E1 ckpt × 81 cells × 5 eps = 1053 cells;随机地板 10 seeds × 5 eps;零动作有效性检查 | `code/eval/closed_loop.py --active-goal-disp 2 --active-goal-cache …`(新增参数);地板:`extra_closed_loop_evals.py --active-goal-disp 2` | ⚠️库外 `active_goal_20261123/`、`active_goal_20261123_floors/`;`active_goal_*.csv` | 零动作 0.0000;随机 0.031;全部模型 0.012–0.049 → 无控制能力证据 |
 | LeWM 核查(2026-11-24) | 官方权重×官方管线(PushT/TwoRoom 各 50 eps);官方权重×官方规划器×我们的环境循环(4 变体×50);直接状态动力学 MLP×我们原封不动的 CEM;我们架构单环境 PushT 训练(A′/B,5 epoch);13 模型 latent 诊断;末态 vs 任意时刻(13×6 env×10 eps);零速度可达性(12 envs×400 窗);忠实状态版 LeWM(官方预测器模块/损失/动作块/CEM) | `/tmp/lewm_check/*.py`(入库副本 `verification_bundle/audit_20261120/lewm_check/`) | `lewm_check/*.json`;`audit.md` v9 | 官方栈 PushT 44/50、TwoRoom 44/50;我们的环境循环 86–90%;13 模型单步 latent 预测 R² 全负;`train.py` H>1 目标错位已修;CEM 提议匹配数据尺度 20%→36%;DMC 末态→任意时刻 fish 0→0.3–0.9;零速度初态使 walker/hopper/quadruped/humanoid 80–99% 目标不可达 |
+
+## v4 重做(2026-11-25~27;协议 protocol.md §8;本节优先于全部旧实验清单的闭环部分)
+
+- 训练/评测入口 `code/scripts/v4_run.py`(13 模型配方 + E1/E4 网格 + 地板;`--tag` 协议变体、`--wait` 排队);队列 `code/scripts/v4_queue.sh`(多 worker,含自动重排);地板 `--floors`(E1∪E4,plain+AGR);质检 `code/scripts/v4_latent_qa.py` + 并行驱动 `v4_latent_qa_all.sh`;汇总 `code/scripts/v4_aggregate.py`(official_all/informative/agr 三集合 + 地板 + 配对自助法);改进臂 `code/scripts/v4_arms.sh`。
+- 结果根目录 `/data/lx/tmp/results/v4`(208 ckpt、6124 评测单元、1497 agr-na、`_floors/`、`_agr_cache/`);汇总表入库于 `results/journal_prep/v4/`;全量数字见 `numbers.md`"v4 闭环全量结果"。
+- 已知坑:磁盘瞬断会让看门狗 `ls` 误报(有 skip 保护);对比/滚动损失臂会发散(潜范数爆炸),λ 需重调或加潜范数正则。
