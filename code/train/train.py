@@ -159,6 +159,13 @@ def parse_args():
                    help="Override for Stacked-LIF d_in specifically (default=672 trace / 640 free).")
     p.add_argument("--lambda-sigreg", type=float, default=0.09)
     p.add_argument("--lambda-goal", type=float, default=0.5)
+    p.add_argument("--block-mode", default="per_step",
+                   choices=["per_step", "ordered", "mean_pool", "shuffled", "pulse", "hold"],
+                   help="STJEWM action temporal encoding (v4-P3: block_k>1 arms)")
+    p.add_argument("--block-k", type=int, default=1,
+                   help="STJEWM action block length in env steps (v4-P3)")
+    p.add_argument("--timescale-scale", type=float, default=1.0,
+                   help="STJEWM neural timescale scale: 0.5 short / 1.0 nominal / 2.0 long")
     p.add_argument("--action-film", action="store_true",
                    help="STJEWM: FiLM-modulate the state pathway with an action embedding "
                         "(multiplicative action injection; additive-only training lets "
@@ -213,7 +220,8 @@ def build_model(model_kind: str, obs_dim: int, action_dim: int, n_layers: int,
                 mlp_hidden: Optional[int] = None, mlp_layers: Optional[int] = None,
                 stacked_lif_layers: Optional[int] = None, stacked_lif_din: Optional[int] = None,
                 image_size: int = 0, lewm_arch: Optional[dict] = None,
-                action_film: bool = False):
+                action_film: bool = False, block_mode: str = "per_step",
+                block_k: int = 1, timescale_scale: float = 1.0):
     """5M-aligned builders (v0.7.14).
     All non-STJEWM baselines can be widened/deepened via per-model flags to
     match STJEWM's 5.06M trainable. STJEWM itself is fixed: 4 layers x 192
@@ -240,6 +248,8 @@ def build_model(model_kind: str, obs_dim: int, action_dim: int, n_layers: int,
             patch_size=14,
             readout_mode=readout_mode,
             action_film=action_film,
+            block_mode=block_mode, block_k=block_k,
+            timescale_scale=timescale_scale,
         )
     if model_kind == "lewm_baseline":
         # Published LeWM (predictor 10.79M of 12.69M): the baseline keeps its own size.
@@ -732,6 +742,9 @@ def main():
         image_size=image_size,
         lewm_arch=lewm_arch,
         action_film=bool(getattr(args, "action_film", False)),
+        block_mode=getattr(args, "block_mode", "per_step"),
+        block_k=getattr(args, "block_k", 1),
+        timescale_scale=getattr(args, "timescale_scale", 1.0),
     ).to(device)
     assert_model_compatible(model)
     if args.model == "lewm_baseline":

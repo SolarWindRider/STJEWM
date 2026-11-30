@@ -255,6 +255,9 @@ def build_model(model_name: str, state_dim: int, action_dim: int, ck_args: dict,
         image_size=isz,
         readout_mode=ck_args.get("readout_mode", "hidden_leak"),
         action_film=bool(ck_args.get("action_film", False)),
+        block_mode=ck_args.get("block_mode", "per_step"),
+        block_k=int(ck_args.get("block_k", 1)),
+        timescale_scale=float(ck_args.get("timescale_scale", 1.0)),
     )
 
 

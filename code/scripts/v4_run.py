@@ -54,6 +54,15 @@ MODELS = {
     "stjewm_fusion_film": ("stjewm", "fusion", 4),
     "stjewm_fusion_film_con": ("stjewm", "fusion", 4),
     "stjewm_fusion_film_full": ("stjewm", "fusion", 4),
+    # v4-P3 arms (2026-11-27): action block x neural timescale factorial
+    "stjewm_k1_short": ("stjewm", "spike_only", 4),
+    "stjewm_k1_nominal": ("stjewm", "spike_only", 4),
+    "stjewm_k1_long": ("stjewm", "spike_only", 4),
+    "stjewm_k5ord_short": ("stjewm", "spike_only", 4),
+    "stjewm_k5ord_nominal": ("stjewm", "spike_only", 4),
+    "stjewm_k5ord_long": ("stjewm", "spike_only", 4),
+    "stjewm_k5mean": ("stjewm", "spike_only", 4),
+    "stjewm_k5shuf": ("stjewm", "spike_only", 4),
 }
 
 # per-arm trainer flags appended verbatim by train_cmd
@@ -63,6 +72,14 @@ EXTRA_TRAIN_FLAGS = {
     "stjewm_fusion_film_con": ["--action-film", "--lambda-act-contrast", "0.5"],
     "stjewm_fusion_film_full": ["--action-film", "--lambda-act-contrast", "0.5",
                                 "--lambda-rollout", "0.3", "--rollout-k", "5"],
+    "stjewm_k1_short": ["--timescale-scale", "0.5"],
+    "stjewm_k1_nominal": [],
+    "stjewm_k1_long": ["--timescale-scale", "2.0"],
+    "stjewm_k5ord_short": ["--block-mode", "ordered", "--block-k", "5", "--timescale-scale", "0.5"],
+    "stjewm_k5ord_nominal": ["--block-mode", "ordered", "--block-k", "5"],
+    "stjewm_k5ord_long": ["--block-mode", "ordered", "--block-k", "5", "--timescale-scale", "2.0"],
+    "stjewm_k5mean": ["--block-mode", "mean_pool", "--block-k", "5"],
+    "stjewm_k5shuf": ["--block-mode", "shuffled", "--block-k", "5"],
 }
 
 # Evaluation cells of the previous generation, verbatim: (closed-loop env, CEM iterations).
@@ -162,8 +179,15 @@ def wait_for(cond, seconds):
     return True
 
 def cmd_train(a):
+    extra = []
+    if getattr(a, "block_mode", None):
+        extra += ["--block-mode", a.block_mode]
+    if getattr(a, "block_k", None) is not None:
+        extra += ["--block-k", str(a.block_k)]
+    if getattr(a, "timescale_scale", None) is not None:
+        extra += ["--timescale-scale", str(a.timescale_scale)]
     cmd, out = train_cmd(a.model, a.split, a.seed, a.steps, a.root, a.batch, a.history, tag=a.tag,
-                         save_every=a.save_every)
+                         save_every=a.save_every, extra=tuple(extra))
     if (out / "final.pt").exists() and not a.force:
         print(f"[skip] {out}/final.pt exists")
         return 0
@@ -301,6 +325,12 @@ def parse_args(argv=None):
     p.add_argument("--wait", type=int, default=0,
                    help="seconds to wait for a checkpoint that another queue job is still training")
     p.add_argument("--tag", default="", help="suffix of the run directory for protocol variants (e.g. _h3)")
+    p.add_argument("--block-mode", default=None,
+                   choices=["per_step", "ordered", "mean_pool", "shuffled", "pulse", "hold"],
+                   help="train: STJEWM action temporal encoding (v4-P3)")
+    p.add_argument("--block-k", type=int, default=None, help="train: STJEWM action block length")
+    p.add_argument("--timescale-scale", type=float, default=None,
+                   help="train: STJEWM neural timescale scale (0.5/1.0/2.0)")
     a = p.parse_args(argv)
     if a.command != "plan":
         if a.split is None:

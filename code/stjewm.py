@@ -32,6 +32,7 @@ sys.path.insert(0, "/home/lx/snn/code")
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
+import math
 
 from src.encoder import Encoder
 
@@ -103,6 +104,16 @@ class GatedSpikeTrace(nn.Module):
             self.gate.bias.copy_(bias)
             self.gate.weight.zero_()
         self.d_hidden = d_hidden
+        self.init_alpha = float(init_alpha)
+
+    def scale_half_life(self, factor: float) -> None:
+        """Scale the initial trace half-life by `factor` (gate bias shift; call before training)."""
+        alpha = torch.sigmoid(self.gate.bias).detach()
+        h = torch.log(torch.tensor(2.0)) / (1.0 - alpha).clamp_min(1e-6)
+        alpha2 = 1.0 - torch.exp(-math.log(2.0) / (h * factor))
+        with torch.no_grad():
+            self.gate.bias.add_(torch.log(alpha2 / (1 - alpha2)) - torch.log(alpha / (1 - alpha)))
+        self.init_alpha = float(alpha2.mean())
 
     def forward(self, spike: torch.Tensor, context: torch.Tensor) -> torch.Tensor:
         """Compute gated trace.
@@ -271,6 +282,9 @@ class STJEWM(nn.Module):
         patch_size: int = 14,
         readout_mode: str = "hidden_leak",
         action_film: bool = False,
+        block_mode: str = "per_step",
+        block_k: int = 1,
+        timescale_scale: float = 1.0,
     ):
         super().__init__()
         self.d_hid = d_hid
@@ -350,6 +364,33 @@ class STJEWM(nn.Module):
         else:
             self.act_film = None
 
+        # v4-P3: neural timescale scaling (short 0.5x / nominal 1x / long 2x effective
+        # integration). Scales the somatic + dendritic membrane buffers and the cell
+        # trace beta (half-life scales linearly for small 1-beta), and the gated-trace
+        # initial alpha half-life.
+        self.timescale_scale = float(timescale_scale)
+        if abs(self.timescale_scale - 1.0) > 1e-9:
+            for cell in self.stack.cells:
+                cell.tau_d.mul_(self.timescale_scale)
+                cell.tau_s.mul_(self.timescale_scale)
+                cell.decay_d.copy_(torch.exp(-cell.dt / cell.tau_d))
+                cell.decay_s.copy_(torch.exp(-cell.dt / cell.tau_s))
+                hl = math.log(2.0) / max(1.0 - cell.trace_beta, 1e-9)
+                cell.trace_beta = float(math.exp(-math.log(2.0) / (self.timescale_scale * hl)))
+            self.gated_trace.scale_half_life(self.timescale_scale)
+
+        # v4-P3: action block temporal encoding. per_step = baseline W*a per step;
+        # ordered/mean_pool/shuffled/pulse/hold filter the per-step action embedding
+        # over the last block_k steps (energy-matched to the per-step baseline).
+        self.block_mode = str(block_mode)
+        self.block_k = int(block_k)
+        if self.block_mode != "per_step":
+            self.block_gru = nn.GRU(action_dim, action_emb_dim, batch_first=True)
+            self.block_proj = nn.Linear(action_emb_dim, action_emb_dim)
+        else:
+            self.block_gru = None
+            self.block_proj = None
+
         # Freeze encoder
         if freeze_encoder:
             for p in self.encoder.parameters():
@@ -362,7 +403,49 @@ class STJEWM(nn.Module):
             cell_n_layers=cell_n_layers, n_d=n_d, trace_beta=trace_beta,
             freeze_encoder=freeze_encoder, image_size=image_size, patch_size=patch_size,
             action_film=self.action_film,
+            block_mode=self.block_mode, block_k=self.block_k,
+            timescale_scale=self.timescale_scale,
         )
+
+    # ============== Action embedding (per-step vs block temporal encoding) ==============
+    def _action_embed(self, a: torch.Tensor) -> torch.Tensor:
+        """a: (B, T, A_raw) -> (B, T, emb_dim).
+
+        per_step: emb_t = W a_t (v4 baseline).
+        block modes filter the per-step embedding over the last block_k steps:
+          ordered    causal GRU over the raw actions (time order preserved);
+          mean_pool  average of the last block_k per-step embeddings;
+          shuffled   GRU over within-block permuted actions;
+          pulse      GRU embedding zeroed except at block starts;
+          hold       block-start embedding held for the following block_k steps.
+        All block embeddings are energy-matched to the per-step baseline RMS.
+        """
+        emb = self.action_encoder(a)                       # (B, T, D)
+        if self.block_mode == "per_step" or self.block_k <= 1:
+            return emb
+        B, T, D = emb.shape
+        K = self.block_k
+        base_rms = emb.pow(2).mean().sqrt().clamp_min(1e-6)
+        raw = a
+        if self.block_mode == "shuffled":
+            perm = torch.randperm(K, device=raw.device)
+            raw = raw.view(B, max(T // K, 1), K, raw.shape[-1])
+            raw = raw[:, :, perm].reshape(B, T, -1)
+        gru_out, _ = self.block_gru(raw)
+        if self.block_mode == "mean_pool":
+            pad = F.pad(emb.transpose(1, 2), (K - 1, 0))   # (B, D, T+K-1)
+            emb = F.avg_pool1d(pad, kernel_size=K, stride=1).transpose(1, 2)
+        elif self.block_mode in ("ordered", "shuffled"):
+            emb = self.block_proj(gru_out)
+        elif self.block_mode == "pulse":
+            emb = self.block_proj(gru_out)
+            mask = (torch.arange(T, device=emb.device) % K == 0).float()
+            emb = emb * mask[None, :, None]
+        elif self.block_mode == "hold":
+            emb = self.block_proj(gru_out)[:, ::K]           # one embedding per block
+            emb = emb.repeat_interleave(K, dim=1)[:, :T]
+        filt_rms = emb.pow(2).mean().sqrt().clamp_min(1e-6)
+        return emb * (base_rms / filt_rms)
 
     # ============== Encoders ==============
     def _encode_obs(self, obs: torch.Tensor) -> torch.Tensor:
@@ -437,7 +520,7 @@ class STJEWM(nn.Module):
         Matches v3 STJEWMv3.encode(images, actions) signature.
         """
         emb = self._encode_obs(x)  # (B, T, D)
-        act_emb = self.action_encoder(a)  # (B, T, D)
+        act_emb = self._action_embed(a)  # (B, T, D)
         return {"emb": emb, "act_emb": act_emb}
 
     def forward(self, x: torch.Tensor, a: torch.Tensor) -> dict:
@@ -476,7 +559,7 @@ class STJEWM(nn.Module):
         if ctx_act.shape[-1] == self.d_hid:
             act_emb = ctx_act
         else:
-            act_emb = self.action_encoder(ctx_act)
+            act_emb = self._action_embed(ctx_act)
         # Run MultiCompStack
         h_in = ctx_emb + act_emb
         if self.act_film is not None:
