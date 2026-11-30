@@ -52,8 +52,6 @@ class LIFCell(nn.Module):
         self.register_buffer("decay", torch.exp(torch.tensor(-dt / tau_m)))
 
     def forward(self, x):
-        if x.ndim != 3:
-            import sys; print('CELL x.shape', tuple(x.shape), file=sys.stderr, flush=True)
         B, T, _ = x.shape
         v = torch.zeros(B, self.d_hid, device=x.device)
         refr = torch.zeros_like(v)
