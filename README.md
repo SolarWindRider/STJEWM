@@ -14,7 +14,7 @@ The planner reads only the trace — the **membrane-forbidden protocol**.
 grid re-evaluation complete; see `results/journal_prep/EXP_Report.md` (v4.0).**
 
 > **⚠️ 闭环数字冻结(2026-11-24)→ 已于 2026-11-27 由 v4 重做取代**:v4 重做完成——忠实结构 LeWM(官方 Predictor / Embedder / 损失 / 动作块 / CEM)+ 修正协议(数据尺度 CEM 提议、预算内任一时刻成功、带速度初态、官方 history_len 滚动)。
-> 全量:13 模型 × 3 seeds × 10 splits = 208 训练 + 6124 评测单元 + 全量地板;协议见 `handoff/protocol.md` §8,数字见 `handoff/numbers.md` "v4 闭环全量结果" 与 `results/journal_prep/v4/summary.md`。
+> 全量:13 模型 × 3 seeds × 10 splits = 208 训练 + 6124 评测单元 + 全量地板;协议见 `handoff1130/protocol.md` §8,数字见 `handoff1130/numbers.md` "v4 闭环全量结果" 与 `results/journal_prep/v4/summary.md`。
 > 下方 "Headline results (2026-09-16)" 一节的全部 env-SR / LeWM-SR / 闭环 cos 数字属于**已冻结的旧协议**,仅作历史记录;表示层度量(div/resp/ρ、probe、rollout、SIGReg sweep)本身仍有效。
 
 ## v4 重跑结果(2026-11-27,统一预算 4 万步)

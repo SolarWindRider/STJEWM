@@ -9,7 +9,7 @@
 | "能效 20×" | 作废 | 稀疏加权代理 ≈3×(3.37 vs 9.76–10.24),须带 "proxy" 限定 |
 | "全 12 模型尺度不变" | 作废 | 严格判据下 10/12 失败(E5);失败模式跨尺度切换 |
 | v0.7.19 及以前全部数字 | 作废 | 以 journal_prep 最终表格为准 |
-| "STJEWM 总 16.57M / 可训练 10.54M"(旧 handoff/摘要) | **作废(实测更正)** | state trace 总 10.523M = 冻结 5.459M + 可训练 5.064M;pixel 10.461M/5.002M;5M 口径=可训练参数 |
+| "STJEWM 总 16.57M / 可训练 10.54M"(旧版 handoff〔现 handoff1130〕/摘要) | **作废(实测更正)** | state trace 总 10.523M = 冻结 5.459M + 可训练 5.064M;pixel 10.461M/5.002M;5M 口径=可训练参数 |
 | 早期摘要数字 trace 0.116±0.004 [0.107,0.125] | 过时统计口径 | G5 最终:pooled 0.118±0.012(13 模型 × 3 seeds;不同聚合方式,**两者都不要再引用旧值**) |
 | pixel "Stacked-free 1.00" 旧说法 | 作废 | E3 真值:SLIF-free 0.000,pendulum 相关旧叙述删除 |
 | "trace seed2 latent rollout 预测发散但控制成功"(2026-11-20 审计 v4) | **作废(2026-11-22 分解)** | 异常 = **z\* 参考潜尺度塌缩**:误差分子三 seed 最小(0.0048),den<1e-3 窗口占 21–70%,den_median 跨 seed 0.0136→0.0094→0.0027;相对误差指标在该 ckpt 不可解释,非预测发散、非实现错误(`latent_error_summary.csv`) |
@@ -23,7 +23,7 @@
 | "Fig.4b n=256 窗" / "Fig.1b = 10 splits × 10 envs" | **作废** | 64 窗/env × 2 env = 128 窗;100 cells = 10 splits、每 split 2–16 envs(5/6/2/11/7/8/15/15/15/16) |
 | E9 表旧版(non_event_window 0.60、缺 cem_rollout_ablation 行) | **作废** | numbers.md 新表:non_event 0.70,6 模式齐全 |
 | oodc_F1 trace seed1/2 首次补训(2 层,8.16M) | **作废(已归档)** | 误用 `--n-layers 2`;已以 4 层(10.52M)重训,2 层版在 `<dir>__2L_wrong_archive` |
-| handoff 旧文"E1 = 10 splits × 10 envs(均)" / "E2 = F1 13env + oodc_F2 7env + generalist 17env" | **作废** | E1 每 split 2–16 envs;E2 = cross_benchmark_F1 15 + generalist_16env 16 + oodc_F2 6 = 37 |
+| 旧版 handoff〔现 handoff1130〕"E1 = 10 splits × 10 envs(均)" / "E2 = F1 13env + oodc_F2 7env + generalist 17env" | **作废** | E1 每 split 2–16 envs;E2 = cross_benchmark_F1 15 + generalist_16env 16 + oodc_F2 6 = 37 |
 | "Trace 支撑闭环控制 / closed-loop competence / 可支撑 goal-reaching"(2026-11-23 零动作与随机参照) | **作废(绝对主张)** | 零动作 pooled env-SR **0.477** > 随机 **0.356** > Trace 0.311;Trace 在 33/99 cells 低于零动作;仅 delayed_t_maze(0.53 vs 0)高于地板。改写为"相对 GRU/LeWM 更少偏离不动地板";Fig.1b 须叠加两条地板(numbers.md) |
 | "λ=1 相对 matched control 额外下降 −3.6 pp(可写)" | **更正(三 seed)** | seed0 −3.6 [−5.8,−1.2] / seed1 +1.4 [+0.4,+2.4] / seed2 −0.4 [−4.4,+3.6] → 不跨 seed 复现,无一致效应 |
 | E9 "探索性 10 episodes" 版数字 | **被扩样版取代** | 4 envs × 6 模式 × 50 eps:`e9_expanded_per_condition.csv`;finger ablate_all **+40 pp [+24,+56]** |

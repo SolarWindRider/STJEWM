@@ -254,7 +254,7 @@ Trace 配对差:vs GRU +2.47 [+0.49, +4.69];vs LeWM +2.72 [+0.99, +4.69];vs hidd
 
 "起点已在容差内"与"25 步位移中位数 / 容差"取自评测数据(`data/dm_control/eval_fullstate/`,同一 episode 内 t 与 t+25 的 qpos)。AGR 合格目标 = 起点位移 ≥ 2 倍容差且零动作 50 步内到不了;扫描在 200 个合格目标或 4000 个位移合格候选处停止。
 
-## v4 潜空间质检 seed-0(2026-11-26;13 模型 × 99 model-split-env 格 = 1416 次测量;`handoff/latent_qa_seed0.csv`)
+## v4 潜空间质检 seed-0(2026-11-26;13 模型 × 99 model-split-env 格 = 1416 次测量;`handoff1130/latent_qa_seed0.csv`)
 
 单步 latent 预测 R²(相对"复制上一帧",>0 即优于复制)与一个规划视界的开环相对误差:
 
