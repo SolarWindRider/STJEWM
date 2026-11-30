@@ -55,10 +55,10 @@
 - 16 个早期 single-env ckpt(数字存档 `docs/single_env_historical_eval.md`,非最终代际)
 - P12 是**公开重建**(原始数据丢失,作者确认按规格重建),必须标注
 - ~~随机动作 / 剂量响应 / E9 扩样 / λ 多 seed~~ → 2026-11-23 已全部完成(experiments.md)
-- **需主动运动的 goal 构造或更长 budget 的协议**(检验模型排序是否随地板结构改变)——未做,相关推测不得入正文
+- **需主动运动的 goal 构造或更长 budget 的协议**——**已做(v4 重做,2026-11-27:AGR 主动目标 + 4 万步 + 3 seeds;结果:排序不随地板结构改变,ST-JEWM 全部读出仍 ≤ 随机地板,忠实 LeWM +21.9 pp;见 numbers.md"v4 闭环全量结果")**
 - 固定权重 readout 交换干预(不存在;future work)
 - Pixel/Held-out "无非脚本化人工调参"不可证明(只能证明无脚本化调参)
-- E4 逐模型效果量的 seed 不确定性(单 seed)
+- E4 逐模型效果量的 seed 不确定性——**v4 已补 3 seeds(cross-benchmark 三 splits,4 万步)**;(旧数字仍为单 seed,引用旧代数字时保留本注)
 
 ## 4. 代际纪律
 
