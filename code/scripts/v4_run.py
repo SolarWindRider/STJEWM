@@ -76,7 +76,6 @@ EXTRA_TRAIN_FLAGS = {
     "stjewm_k1_nominal": [],
     "stjewm_k1_long": ["--timescale-scale", "2.0"],
     "stjewm_k5ord_short": ["--block-mode", "ordered", "--block-k", "5", "--timescale-scale", "0.5"],
-    "stjewm_k5ord_nominal": ["--block-mode", "ordered", "--block-k", "5"],
     "stjewm_k5ord_long": ["--block-mode", "ordered", "--block-k", "5", "--timescale-scale", "2.0"],
     "stjewm_k5mean": ["--block-mode", "mean_pool", "--block-k", "5"],
     "stjewm_k5shuf": ["--block-mode", "shuffled", "--block-k", "5"],
