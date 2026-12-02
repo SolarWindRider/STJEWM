@@ -429,8 +429,11 @@ class STJEWM(nn.Module):
         raw = a
         if self.block_mode == "shuffled":
             perm = torch.randperm(K, device=raw.device)
-            raw = raw.view(B, max(T // K, 1), K, raw.shape[-1])
-            raw = raw[:, :, perm].reshape(B, T, -1)
+            pad_t = (-T) % K
+            if pad_t:
+                raw = F.pad(raw, (0, 0, 0, pad_t))
+            raw = raw.view(B, (T + pad_t) // K, K, raw.shape[-1])
+            raw = raw[:, :, perm].reshape(B, -1, raw.shape[-1])[:, :T]
         gru_out, _ = self.block_gru(raw)
         if self.block_mode == "mean_pool":
             pad = F.pad(emb.transpose(1, 2), (K - 1, 0))   # (B, D, T+K-1)
