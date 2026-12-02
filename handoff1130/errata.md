@@ -75,3 +75,9 @@
 - Spiking-WM 对照是"协议内重评",非其原始论文协议(禁跨协议排名)
 - **state = 分段开环**(H25 整段执行,每 episode 2 次规划);**pixel = first-action MPC**(H5,每步重规划,50 次)——Methods 必须分 modality,禁统一写 receding-horizon(protocol.md §2.1/§2.4)
 - 统计单位:n=8 是模型配置数(非 episode);三 seed 结果只覆盖 37-cell 网格;bootstrap 以 cell 为单位(100 cells 嵌套于 10 splits)
+
+### P3 因子矩阵配置泄漏事故(2026-12-02 确认;首轮结果整体作废)
+
+**根因**:`EXTRA_TRAIN_FLAGS["stjewm_k5ord_nominal"]` 包含 `--block-mode ordered --block-k 5`,而 P3 矩阵所有臂共用 `--model stjewm_k5ord_nominal`,导致全部 20 个训练(包括 K=1 per-step 基线)都被强制使用 K=5 ordered 编码。证据:K=1 与 K=5 的 checkpoint 权重 md5 逐位相同(b2b6087db67a2fe5)。
+**修复**:移除该键;重跑全部 20 个训练(4 卡,~25 h)。k5shuf 消融臂的 shuffled 模式 padding 也已修复。
+**波及**:此前报告的 P3 "K=5≡K=1 逐位一致"结论作废(两个条件实为同一配置)。P0/P1/P2 不受影响(独立脚本,不经过 EXTRA_TRAIN_FLAGS)。
