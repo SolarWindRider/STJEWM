@@ -359,6 +359,8 @@ paired(同格同 seed,trace − model):lewm **−21.3 pp [−28.0, −14.8]**(W/
 
 ### P3 因子矩阵结果(2026-12-02;8 臂 × generalist-16env × 4 万步;`/data/lx/tmp/results/p3_matrix/p3_eval_summary.json`)
 
+> **⚠️ SUPERSEDED / INVALID(2026-12-07)**:本节为**配置泄漏首轮**的汇总(全部臂被 EXTRA_TRAIN_FLAGS 注入同一 K=5 ordered 配置,"逐格相同"由此产生,无信息量);且本表 k1 行数值系误填。**有效结果见下方"修正版因子矩阵结果"小节,以 eval JSON 逐 seed 重算为准。**本节仅作事故记录保留,不得引用。
+
 | arm | cheetah | hopper | reacher | tworoom | walker | pusht | humanoid | dog |
 |---|---|---|---|---|---|---|---|---|
 | k1_nominal | 0.38 | 0.26 | 0.24 | 0.22 | 0.32 | 0.00 | 0.00 | 0.00 |
@@ -378,25 +380,90 @@ paired(同格同 seed,trace − model):lewm **−21.3 pp [−28.0, −14.8]**(W/
 
 **综合 P1–P3 诚实结论**:动作时间尺度匹配假设(H2/H3)在 ST-JEWM 上不成立。P1 证实频率依赖存在(低通 + 周期抑制 + 脉冲积累),P2 证实 SNN 架构在已知动力学上能学到近完美反事实动作效应(CAF 0.96–0.99),P3 证实块编码与时间尺度干预均无法在真实数据域恢复该能力——差距是真实数据域的结构性约束(物理速率随机动作的可辨识性不足),而非动作块编码或神经积分时间常数可调的参数。
 
-### P3 修正版因子矩阵结果(2026-12-02;8 臂 × generalist × 4 万步,198 eval cells;EXTRA_TRAIN_FLAGS 配置泄漏已修复)
+### P3 修正版因子矩阵结果(2026-12-02;6 因子臂 × generalist × 4 万步,198 eval cells;EXTRA_TRAIN_FLAGS 配置泄漏已修复;2026-12-07 表格勘误)
 
-**修正协议后 K=1 per-step 与 K=5 ordered block 的逐环境 any-step SR(3 seeds 中位数)**:
+> **勘误(2026-12-07)**:本节此前版本的 k1 行数值误填为 k5ord 行的值,并据此写出"K=5 ≡ K=1 逐格一致"的错误结论。下表为直接从 198 个 eval JSON 逐 seed 重算的正确值(`cf_round_v2/p3_integrity/p3_per_seed_results.csv`)。"23/24 聚合格相同"的说法**只属于作废的首轮**(配置泄漏使两条件为同一 checkpoint),对修正版不成立。
+
+**AGR 协议逐环境 any-step SR(AGR cells;格式 = seed0/seed1/seed2 = 中位数)**:
+
+| arm | cheetah | hopper | reacher | tworoom | walker | humanoid | dog |
+|---|---|---|---|---|---|---|---|
+| k1_nominal(per-step τ=1) | .42/.28/.42=.42 | .12/.36/.32=.32 | .16/.18/.14=.16 | .08/.12/.18=.12 | .28/.18/.14=.18 | .00/.04/.00=.00 | .00/.00/.00=.00 |
+| k1_short(τ×0.5) | .18/.36/.34=.34 | .28/.16/.28=.28 | .14/.18/.12=.14 | .46/.16/.08=.16 | .26/.28/.38=.28 | .00/.00/.02=.00 | .00/.00/.00=.00 |
+| k1_long(τ×2) | .40/.38/.34=.38 | .24/.22/.24=.24 | .12/.16/.20=.16 | .04/.08/.30=.08 | .20/.30/.28=.28 | .02/.00/.04=.02 | .00/.00/.00=.00 |
+| k5ord_nominal(K=5 有序块) | .36/.38/.44=.38 | .26/.22/.30=.26 | .24/.12/.24=.24 | .22/.22/.12=.22 | .26/.32/.34=.32 | .00/.00/.00=.00 | .00/.00/.00=.00 |
+| k5ord_short | .34/.42/.42=.42 | .24/.20/.42=.24 | .14/.08/.18=.14 | .12/.10/.12=.12 | .28/.20/.18=.20 | .10/.02/.00=.02 | .00/.00/.00=.00 |
+| k5ord_long | .32/.34/.44=.34 | .18/.28/.28=.28 | .24/.12/.12=.12 | .16/.16/.10=.16 | .20/.28/.34=.28 | .02/.00/.04=.02 | .00/.00/.00=.00 |
+
+**plain 协议(pusht / reacher / tworoom / walker,3-seed 中位数)**:
+
+| arm | pusht | reacher | tworoom | walker |
+|---|---|---|---|---|
+| k1_nominal | 0.00 | 0.18 | 0.24 | 0.72 |
+| k1_short | 0.00 | 0.20 | 0.30 | 0.78 |
+| k1_long | 0.02 | 0.26 | 0.36 | 0.74 |
+| k5ord_nominal | 0.00 | 0.26 | 0.30 | 0.76 |
+| k5ord_short | 0.04 | 0.24 | 0.26 | 0.72 |
+| k5ord_long | 0.02 | 0.26 | 0.22 | 0.78 |
+
+**编码消融(仅 seed 0;JSON 已因目录竞争丢失,数值取自评测日志 `.eval_k5mean_plain.out` / `.eval_k5mean_agr.out` / `.eval_k5shuf_*.out`,n=50 episodes/格)**:
 
 | arm | cheetah | hopper | reacher | tworoom | walker | pusht | humanoid | dog |
 |---|---|---|---|---|---|---|---|---|
-| k1_nominal(per-step τ=1) | 0.38 | 0.26 | 0.24 | 0.22 | 0.32 | 0.00 | 0.00 | 0.00 |
-| k1_short(τ×0.5) | 0.42 | 0.24 | 0.14 | 0.12 | 0.20 | 0.04 | 0.02 | 0.00 |
-| k1_long(τ×2) | 0.34 | 0.28 | 0.16 | 0.08 | 0.28 | 0.02 | 0.02 | 0.00 |
-| **k5ord_nominal(K=5 有序块)** | **0.38** | **0.26** | **0.24** | **0.22** | **0.32** | **0.00** | **0.00** | **0.00** |
-| k5ord_short | 0.42 | 0.24 | 0.14 | 0.12 | 0.20 | 0.04 | 0.02 | 0.00 |
-| k5ord_long | 0.34 | 0.28 | 0.16 | 0.08 | 0.28 | 0.02 | 0.02 | 0.00 |
 | k5mean | 0.38 | 0.18 | 0.10 | 0.26 | 0.18 | 0.02 | 0.00 | 0.00 |
 | k5shuf | 0.40 | 0.38 | 0.12 | 0.12 | 0.32 | 0.04 | 0.04 | 0.00 |
 
-**P3 判定:K×τ 因子交互效应不存在,H2/H3 正式证伪**。
-1. **K=5 ordered ≡ K=1 per-step**:六个主环境逐格一致(cheetah 0.38/0.38、hopper 0.26/0.26、reacher 0.24/0.24 等)。有序块编码经 SNN 胞体积分后信息不传递,时间顺序不影响学习结果——这是**配置修复后**的真实负结果(首轮的"一致"系配置泄漏导致两个条件实为同一模型)。
-2. **τ 缩放效应小且混杂**:short τ 对 cheetah +4 pp、对 reacher −10 pp、tworoom −10 pp;long τ 对 hopper +2 pp、对 pusht −2 pp;无一致方向性。
-3. **编码消融**:k5mean 对 reacher(−14 pp)walker(−14 pp)负面;k5shuf 对 hopper(+12 pp)walker(+12 pp)——变化在种子噪声范围内。
-4. **全部 8 臂 AGR 中位数 0.14–0.22**,均不超过 v4 基线(0.195),距 LeWM 0.408 差距未缩小。
+(k5mean/k5shuf 的 reacher/tworoom/walker 取 AGR 协议值;plain 值分别为 k5mean .20/.30/.80,k5shuf .18/.24/.76。两臂只有 seed 0 训练,未做 3-seed。)
 
-**与 P2 合成的对比**:合成线性系统上 SNN spike CAF 0.95–0.99(能学),但真实环境 P3 全臂 ≤ 基线(不能迁移)。**差距来源不是动作编码或时间常数参数——是真实数据域本身的约束**(物理速率随机动作在 SNN 胞体 3.5 步积分下的可辨识性不足),需要换数据策略或架构范式才能突破。
+**P3 判定(修正版;2026-12-07 更新)**:
+1. **K=5 ordered 相对 K=1 per-step 无一致优势**:nominal τ 下 7 个 AGR 环境中 3 个逐格相同(dog/humanoid 及 pusht),其余差异混合正负方向(walker +14 pp、tworoom +10 pp、reacher +8 pp 偏向 K5;hopper −6 pp、cheetah −4 pp 偏向 K1),且全部在 3-seed 噪声带内(单格 SE≈4–7 pp;如 k1_nominal cheetah 三 seed 为 .42/.28/.42,极差 14 pp)。short τ 下 K5 在 cheetah +8 pp 但在 walker −8 pp;long τ 同样混合。**没有任何 (env × τ) 格显示跨 seed 方向一致、超出噪声的编码效应。**
+2. **τ 缩放无一致效应**:K1 家族内 short/nominal/long 在各环境的变化(如 tworoom .16/.12/.08、cheetah .34/.42/.38)无单调或跨环境一致方向。
+3. **编码消融(单 seed,探索性)**:k5shuf hopper 0.38 为全部格的最高值,但仅单 seed、无对照显著性;k5mean 整体处于同噪声带下沿。
+4. **全部臂的 21-cell AGR 合并中位数 0.14–0.24**(k1_nominal 0.14、k1_short 0.16、k1_long 0.20、k5ord_nominal 0.24、k5ord_short 0.18、k5ord_long 0.20),与 v4 spike-only 基线(~0.199)同带,距 LeWM 0.408 差距未缩小。
+
+**与 P2 合成的对比**:合成线性系统上 SNN spike CAF 0.95–0.99(能学),真实环境 P3 全臂无改善(不能迁移)。编码与 τ 参数干预未能缩小差距——原因指向真实数据域/通路层面(动机、通路或激励结构),具体归因由 cf_round_v2 的 P0/P1 审计与反事实基准继续。
+
+---
+
+## cf_round_v2:反事实基准与机制定位(2026-12-07;`results/cf_round_v2/`;P0_AUDIT.md + RUN_DECISION.md 为权威文档)
+
+### P1 真实物理 paired-action-branch 基准(核心结果)
+
+协议:reacher/cheetah/hopper × 16 合格主动目标状态(复用 v4 AGR cache,disp=2.0)× 32 候选(6 家族:logged/iid/ar1/block5/alternating/local-perturb)× 40 物理步;完整状态恢复(qpos+qvel+act+qacc_warmstart),**replay 完整性 = 0.0 逐位一致**(三环境);4 模型 × 3 训练 seeds(v4 cross_benchmark_F1 checkpoints;F1 训练集含三环境,F1 仅 held-out PushT)。预测严格复刻 v4 闭环语义(clamp+pad56、CEM growing-context、LeWM action_block=5)。指标在 H=5/25/40 三个物理视界计算。
+
+**三环境 × 三 seed 中位数**(`p1_metrics_summary.csv`,108 行):
+
+| 模型 | CAF@5 | CAF@25 | CAF@40 | mag ratio@25 | τ@5 | top1@5 | regret(Model)@5 | regret(OracleLatent)@5 | regret(Random)@5 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| LeWM | **+0.895** | +0.812 | +0.664 | 0.94 | **+0.550** | 0.44 | **0.005** | 0.000 | 0.062 |
+| spike SNN | −0.001 | +0.000 | +0.000 | 1.27 | +0.012 | 0.00 | 0.061 | 0.025 | 0.062 |
+| trace SNN | −0.003 | −0.022 | +0.017 | 1.21 | +0.022 | 0.00 | 0.065 | 0.007 | 0.062 |
+| GRU | +0.115 | +0.013 | +0.008 | 0.22 | +0.062 | 0.06 | 0.061 | 0.002 | 0.062 |
+
+**判定**:
+1. SNN(spike/trace)= **wrong-action-effect** 类:幅度响应存在(mag 0.7–2.2),方向随机(CAF ≈ 0,自 H=5 起);模型选择不优于随机抽库(regM ≈ regRand)。
+2. LeWM = 真实方向预测 + 幅度校准 + 优雅退化(0.90→0.66);选择近 oracle。
+3. GRU = 严重欠响应(mag 0.12–0.22)+ 方向弱。
+4. **Oracle-Latent regret ≈ 0–0.04(全部模型)**:冻结 encoder 的真实终点 latent cost 完美排序物理 cost → **latent 目标几何不是瓶颈;瓶颈在动作条件化转移预测**。
+
+### 信息 vs 几何分解(新增分析;`p1_counterfactual/probe_cross_state_caf.csv` + `p2_synthetic_audit/`)
+
+| 口径 | snn_spike | gru | lewm |
+|---|---:|---:|---:|
+| P2 synthetic 无 probe CAF(修正口径) | 0.01–0.10 | 0.82–0.90 | 0.02–0.05 |
+| P2 synthetic 跨状态 probe CAF | 0.94–0.99 | 0.94–0.96 | 0.41–0.63 |
+| P1 真实 无 probe CAF@25 | ≈ 0.00 | ≈ 0.01 | 0.76–0.83 |
+| P1 真实 跨状态 probe CAF@25 | 0.20–0.56 | 0.43–0.89 | 0.87–0.97 |
+
+**两个可分离亏损**:(a) 信息量亏损(SNN probe 0.2–0.56 < LeWM 0.87–0.97);(b) 几何对齐亏损(可解码信息存在但原始 latent 坐标方向 ≈ 0,而规划器读原始距离)。synthetic 上仅 (b);真实域 (a)(b) 并存。
+
+### P0 审计要点(详见 `cf_round_v2/P0_AUDIT.md`)
+
+1. **P2 原始 CAF 0.95+ 主张撤回**:ridge probe 在同一初始状态内拆 pair 训练/测试(近重复泄漏);无 probe 口径 snn_spike = 0.01–0.10。跨状态 probe 0.94–0.99 → 信息存在、几何失配。
+2. **surrogate 梯度低估真实前向动作敏感度 25–85 倍**(8 随机方向,中心差分对照)——动作通路训练信号被系统性压缩的可测机制。
+3. P3 修正版矩阵 K1/K5 checkpoint 哈希不同,forward 干预敏感度 10–234 SD(两模型在 forward 层面均强动作敏感;与 CAF ≈ 0 并读 = "响应存在但方向错")。
+4. handoff P3 表格勘误(事故 #7):k1 行曾误填 k5ord 值;正确逐 seed 表见 `cf_round_v2/p3_integrity/p3_per_seed_results.csv`。
+
+### RUN_DECISION
+
+**`SWITCH_TO_MODEL_OR_PLANNER_MECHANISM`**。下一轮首选干预:(1) 动作效应对齐读出目标;(2) CEM-in-probed-space(冻结跨状态 ridge head 映射到物理差分空间再算 goal cost,零训练);(3) surrogate 梯度校正;(4) 条件性 D1 数据臂 + widened-SNN 12.7M 容量对照。必做反驳检验:action-only probe 对照、分 family probe CAF、CEM-vs-fixed-bank 逐 episode 对照。

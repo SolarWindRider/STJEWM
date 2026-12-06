@@ -81,3 +81,9 @@
 **根因**:`EXTRA_TRAIN_FLAGS["stjewm_k5ord_nominal"]` 包含 `--block-mode ordered --block-k 5`,而 P3 矩阵所有臂共用 `--model stjewm_k5ord_nominal`,导致全部 20 个训练(包括 K=1 per-step 基线)都被强制使用 K=5 ordered 编码。证据:K=1 与 K=5 的 checkpoint 权重 md5 逐位相同(b2b6087db67a2fe5)。
 **修复**:移除该键;重跑全部 20 个训练(4 卡,~25 h)。k5shuf 消融臂的 shuffled 模式 padding 也已修复。
 **波及**:此前报告的 P3 "K=5≡K=1 逐位一致"结论作废(两个条件实为同一配置)。P0/P1/P2 不受影响(独立脚本,不经过 EXTRA_TRAIN_FLAGS)。
+
+### 事故 #7(2026-12-07 发现并修正):修正版 P3 汇总表 k1 行数值误填
+**现象**:numbers.md 修正版 P3 表格中 k1_nominal/k1_short/k1_long 三行的数值被误填为 k5ord 对应行的值,并据此写出"K=5 ≡ K=1 六环境逐格一致""23/24 聚合格相同"的错误结论。
+**真相**(198 个 eval JSON 逐 seed 重算):K1 与 K5 在 nominal τ 下 7 个 AGR 环境中仅 3 个相同,其余差异 ±4–14 pp 且混合方向,全部在 3-seed 噪声带内(单格 SE≈4–7 pp)。"23/24 相同"只对作废的首轮(同一 checkpoint)成立。
+**修正**:numbers.md 修正版表格已重写为逐 seed 值,首轮小节标注 SUPERSEDED/INVALID;正确逐 seed 表见 `cf_round_v2/p3_integrity/p3_per_seed_results.csv`。
+**教训**:汇总表必须由脚本从原始 JSON 生成,禁止手工转录。
