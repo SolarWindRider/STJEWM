@@ -1,0 +1,10 @@
+[
+ {
+  "env_kind": "reacher_4d",
+  "path": "data/dm_control/o4/reacher_250k_qvel.npz",
+  "history_size": 1,
+  "goal_offset": 25,
+  "max_windows": 100000,
+  "env_id": "reacher"
+ }
+]

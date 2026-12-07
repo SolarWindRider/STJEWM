@@ -1,0 +1,10 @@
+[
+ {
+  "env_kind": "dmc",
+  "path": "data/dm_control/3d_rollouts_250k/hopper_250k.npz",
+  "history_size": 8,
+  "goal_offset": 25,
+  "max_windows": 100000,
+  "env_id": "hopper"
+ }
+]

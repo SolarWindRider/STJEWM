@@ -1,0 +1,10 @@
+[
+ {
+  "env_kind": "reacher_4d",
+  "path": "data/dm_control/3d_rollouts_250k/reacher_250k.npz",
+  "history_size": 1,
+  "goal_offset": 25,
+  "max_windows": 100000,
+  "env_id": "reacher"
+ }
+]
