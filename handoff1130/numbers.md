@@ -455,7 +455,11 @@ paired(同格同 seed,trace − model):lewm **−21.3 pp [−28.0, −14.8]**(W/
 | P1 真实 无 probe CAF@25 | ≈ 0.00 | ≈ 0.01 | 0.76–0.83 |
 | P1 真实 跨状态 probe CAF@25 | 0.20–0.56 | 0.43–0.89 | 0.87–0.97 |
 
-**两个可分离亏损**:(a) 信息量亏损(SNN probe 0.2–0.56 < LeWM 0.87–0.97);(b) 几何对齐亏损(可解码信息存在但原始 latent 坐标方向 ≈ 0,而规划器读原始距离)。synthetic 上仅 (b);真实域 (a)(b) 并存。
+**probe 对照审计后(v3.1,2026-12-07)修正**:"信息存在但几何失配"的解读**不被支持**——
+- action-only 探针(特征=纯动作差,不含 latent)在全部模型达 CAF 0.91–1.00(reacher 上 = 1.000):该基准的物理终点差本身可由动作差近乎线性预测;
+- latent 探针值 ≈ 20-shuffle null 中位数(p50)且 ≤ action-only(AUD-222 增量检验 FAIL)——probe 未证明 SNN latent 含动作之外的信息;
+- **仍然成立的主张**:无 probe 口径的原始几何分离(LeWM CAF 0.76–0.83 vs SNN ≈ 0)与全部 ranking/regret 结果(不含 probe);"SNN latent 是否含动作效应信息、其几何是否失配"在带强对照的 probe 设计(同 family pair、动作边际匹配、残差化)下**重新开放**。
+数据:`audit_v31/probe_control_comparison.csv`。
 
 ### P0 审计要点(详见 `cf_round_v2/P0_AUDIT.md`)
 
