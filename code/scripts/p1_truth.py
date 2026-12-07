@@ -102,12 +102,17 @@ def main():
     p.add_argument("--n-cand", type=int, default=32)
     p.add_argument("--horizon", type=int, default=40)
     p.add_argument("--n-replay", type=int, default=3)
+    p.add_argument("--qvel-obs", action="store_true",
+                   help="record get_state() through a QvelObsEnv wrapper (O4 truth branches)")
     p.add_argument("--out", default="/data/lx/tmp/results/cf_round_v2/p1_counterfactual")
     a = p.parse_args()
     out = Path(a.out); out.mkdir(parents=True, exist_ok=True)
     device = "cpu"
 
     dp, env = resolve_data_path(a.env)
+    if a.qvel_obs:
+        from code.core.envs.qvel_env import QvelObsEnv
+        env = QvelObsEnv(env)
     ds, _ = _load_eval_dataset(env, dp, 1, 25, split="in_dist")
     from code.scripts.v4_run import ENV_SOURCE, spec_path
     base = ENV_SOURCE.get(a.env, a.env)
@@ -177,7 +182,8 @@ def main():
         max_diff = float(np.abs(rerun - expected).max())
         replay.append({"state_id": si, "cand": ci, "final_abs_diff": max_diff, "bit_equal": max_diff == 0.0})
 
-    npz_out = out / f"true_branches_{a.env}.npz"
+    suffix = "_qvelobs" if a.qvel_obs else ""
+    npz_out = out / f"true_branches_{a.env}{suffix}.npz"
     np.savez_compressed(npz_out, truth=truth, bank=bank, labels=np.array(labels),
                         init_idx=np.array(init_idx), manifest=np.array(json.dumps(manifest_rows)))
     integrity = {"env": a.env, "data_path": dp, "data_sha16": sha16(dp),
@@ -187,7 +193,7 @@ def main():
                  "replay": replay, "seed": SEED,
                  "tolerance": tol,
                  "families": {l: int(labels.count(l)) for l in sorted(set(labels))}}
-    json.dump(integrity, open(out / f"reset_integrity_{a.env}.json", "w"), indent=1)
+    json.dump(integrity, open(out / f"reset_integrity_{a.env}{suffix}.json", "w"), indent=1)
     print(f"[p1] {a.env}: truth {truth.shape} saved; replay diffs:",
           [r["final_abs_diff"] for r in replay])
 
