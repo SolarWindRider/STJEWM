@@ -159,6 +159,7 @@ def eval_closed_loop(
     cem_predict_hook=None,
     seed_start: int = 0,
     active_goal_disp: Optional[float] = None,
+    replan_interval: Optional[int] = None,
     active_goal_cache: Optional[str] = None,
 ) -> ClosedLoopResult:
     """Plan from observed states; evaluate physical goals in native units."""
@@ -387,7 +388,9 @@ def eval_closed_loop(
                     raise FloatingPointError(f"CEM returned non-finite controls for {env.spec.env_id}")
                 planning_calls += 1
                 seq = seq.reshape(horizon, action_dim)   # plan steps -> raw actions (action_block bundled)
-                for candidate in seq[:min(horizon, eval_budget - actions_taken)].cpu().numpy():
+                n_exec = min(horizon, eval_budget - actions_taken) if replan_interval is None \
+                    else min(replan_interval, horizon, eval_budget - actions_taken)
+                for candidate in seq[:n_exec].cpu().numpy():
                     action = np.clip(candidate, action_low, action_high).astype(np.float32, copy=False)
                     obs, reward, done, info = env.step(action)
                     actions_taken += 1
@@ -509,7 +512,7 @@ def eval_closed_loop(
             getattr(ds, "dataset", ds), "goal_definition", "same-episode state at t+goal_offset",
         ),
         "init_goal_data": getattr(getattr(ds, "dataset", ds), "init_goal_data", data_path),
-        "replanning": "observed history after executing up to H actions",
+        "replanning": ("observed history after executing up to H actions" if replan_interval is None else f"replan every {replan_interval} executed actions"),
         "success_rule": "env-native success at ANY step within the eval budget",
         "cem_proposal": {
             "space": "standardised actions", "statistics": proposal_stats,
@@ -863,8 +866,9 @@ def parse_args():
                    help="Override delayed_t_maze cue visibility (default 3).")
     p.add_argument("--active-goal-disp", type=float, default=None,
                    help="Active-motion goal protocol: keep only windows whose goal is at least this many "
-                        "success tolerances from the init state AND which the zero-action policy does "
-                        "not already solve within the eval budget.")
+                        "success tolerances from the init state")
+    p.add_argument("--replan-interval", type=int, default=None,
+                   help="execute only K actions of each CEM sequence before replanning (default: full H)")
     p.add_argument("--active-goal-cache", default=None,
                    help="Directory for caching the model-independent qualifying window indices.")
     return p.parse_args()
@@ -934,6 +938,7 @@ def main():
         model_action_dim=action_dim,
         active_goal_disp=args.active_goal_disp,
         active_goal_cache=args.active_goal_cache,
+        replan_interval=args.replan_interval,
     )
     # Save
     result.protocol["checkpoint"] = str(Path(args.ckpt).resolve())
