@@ -460,7 +460,7 @@ paired(同格同 seed,trace − model):lewm **−21.3 pp [−28.0, −14.8]**(W/
 ### P0 审计要点(详见 `cf_round_v2/P0_AUDIT.md`)
 
 1. **P2 原始 CAF 0.95+ 主张撤回**:ridge probe 在同一初始状态内拆 pair 训练/测试(近重复泄漏);无 probe 口径 snn_spike = 0.01–0.10。跨状态 probe 0.94–0.99 → 信息存在、几何失配。
-2. **surrogate 梯度低估真实前向动作敏感度 25–85 倍**(8 随机方向,中心差分对照)——动作通路训练信号被系统性压缩的可测机制。
+2. **surrogate 梯度 vs 真实前向(2026-12-07 v3.1 审计降级)**:初版单一 eps=0.05 报告的低估 25–85 倍**已撤回**——epsilon sweep(1e-3–1e-1 × 8 方向)显示 FD 无稳定平台(k1 最大相对偏差 8.5×、k5 1348×;H=5 短视界同样无平台),尖峰阈值不连续使 FD 病态;可辩护表述仅为"surrogate 梯度范数不能可靠代理自由滚动 rollout 的真实前向敏感度"。数据:`audit_v31/gradient_epsilon_sweep.json`。
 3. P3 修正版矩阵 K1/K5 checkpoint 哈希不同,forward 干预敏感度 10–234 SD(两模型在 forward 层面均强动作敏感;与 CAF ≈ 0 并读 = "响应存在但方向错")。
 4. handoff P3 表格勘误(事故 #7):k1 行曾误填 k5ord 值;正确逐 seed 表见 `cf_round_v2/p3_integrity/p3_per_seed_results.csv`。
 
