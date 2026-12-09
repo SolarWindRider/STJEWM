@@ -471,3 +471,29 @@ paired(同格同 seed,trace − model):lewm **−21.3 pp [−28.0, −14.8]**(W/
 ### RUN_DECISION
 
 **`SWITCH_TO_MODEL_OR_PLANNER_MECHANISM`**。下一轮首选干预:(1) 动作效应对齐读出目标;(2) CEM-in-probed-space(冻结跨状态 ridge head 映射到物理差分空间再算 goal cost,零训练);(3) surrogate 梯度校正;(4) 条件性 D1 数据臂 + widened-SNN 12.7M 容量对照。必做反驳检验:action-only probe 对照、分 family probe CAF、CEM-vs-fixed-bank 逐 episode 对照。
+
+### v5 可观测性×匹配矩阵判定(2026-12-10;135 单 env 训练;`audit_v31/v5_verdict.md` + `v5_p1_metrics_full496.csv`)
+
+响应独立复核 Task 2/3。135 个单 env 训练(cross_benchmark_F1 的 reacher/cheetah/hopper;40k 步;3 seeds;LeWM 24 分钟/个、STJEWM ~3 小时/个)。
+
+**判定:可观测性、历史长度、潜维容量、动作块编码四个假说全部否决——SNN 动作效应方向失配(CAF≈0)在其特权完整状态(qpos+qvel)输入下依然存在(三 seed 一致,H=5 即如此)。**
+
+| 臂(3 env×3 seed 中位) | CAF@H5 | CAF@H25 | CAF@H40 | mag@H25 |
+|---|---:|---:|---:|---:|
+| o1s_spike(基线) | −0.001 | +0.003 | −0.002 | 1.53 |
+| o2_spike hist=4 | +0.001 | +0.002 | −0.000 | 1.58 |
+| o3_spike hist=8 | +0.000 | −0.001 | −0.001 | 2.32 |
+| **o4_spike qpos+qvel** | **+0.001** | **−0.001** | **−0.001** | 1.06 |
+| snn_k5ord | −0.001 | +0.001 | +0.004 | 4.61 |
+| o1s_lewm(基线) | +0.622 | +0.623 | +0.578 | 0.87 |
+| o4_lewm qpos+qvel | **+0.754** | +0.504 | +0.334 | 0.99 |
+| lewm_k1(stride=1) | **+0.717** | +0.460 | +0.399 | 0.51 |
+| o1s_gru | +0.388 | +0.129 | +0.177 | 0.64 |
+| gru192(潜维匹配) | +0.402 | +0.046 | +0.016 | 0.57 |
+
+1. **复核 Task 2"GO 条件"触发**:可观测性改善(O4 特权状态)后 SNN 仍 ≈ 0 → 按预注册规则,"继续研究 SNN dynamics / learning objective"路线 GO。
+2. **对照正向发现**:LeWM 受益于 qvel(H5 0.622→0.754)——完整状态信息真实可用,而 SNN 完全不受益。
+3. **时间分辨率**:LeWM-K1 优于 LeWM-K5@H5(0.717 vs 0.622);SNN-K5 与 SNN-K1 同为 ≈0——块编码非 SNN 失配原因。
+4. 单 env 训练的 LeWM 基线(o1s)CAF 低于 F1 多 env 版(0.622 vs 0.895@H5)——单 env 数据多样性下降的影响,两组对照内部各自成立。
+5. 现在的机制问题收窄为:**spike 域受控转移学习失败本身**(为何 SNN predictor 无法从完整状态学到线性动作→潜方向映射,而同数据同预算的 LeWM/GRU 可以)。候选:surrogate 梯度问题(F3 方向)、readout 几何、JEPA 目标在 spike 域的可辨识性——需在下一轮以受控目标干预检验。
+
