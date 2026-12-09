@@ -25,6 +25,7 @@ class QvelObsEnv:
         base_obs = base.spec.obs_dim
         from types import SimpleNamespace
         self.spec = SimpleNamespace(
+            env_id=base.spec.env_id,
             obs_dim=base_obs + self._nv,
             action_dim=base.spec.action_dim,
             action_low=base.spec.action_low,

@@ -110,10 +110,10 @@ def main():
     device = "cpu"
 
     dp, env = resolve_data_path(a.env)
+    ds, _ = _load_eval_dataset(env, dp, 1, 25, split="in_dist")
     if a.qvel_obs:
         from code.core.envs.qvel_env import QvelObsEnv
-        env = QvelObsEnv(env)
-    ds, _ = _load_eval_dataset(env, dp, 1, 25, split="in_dist")
+        env = QvelObsEnv(env)   # wrap AFTER dataset load: manifest matches the base obs_dim
     from code.scripts.v4_run import ENV_SOURCE, spec_path
     base = ENV_SOURCE.get(a.env, a.env)
     cfg_dp = str(Path("/home/lx/snn") / spec_path("cross_benchmark_F1", base))
