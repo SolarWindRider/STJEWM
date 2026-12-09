@@ -258,6 +258,7 @@ def build_model(model_name: str, state_dim: int, action_dim: int, ck_args: dict,
         block_mode=ck_args.get("block_mode", "per_step"),
         block_k=int(ck_args.get("block_k", 1)),
         timescale_scale=float(ck_args.get("timescale_scale", 1.0)),
+        act_at_head=bool(ck_args.get("act_at_head", False)),
     )
 
 

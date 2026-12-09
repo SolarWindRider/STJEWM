@@ -285,6 +285,7 @@ class STJEWM(nn.Module):
         block_mode: str = "per_step",
         block_k: int = 1,
         timescale_scale: float = 1.0,
+        act_at_head: bool = False,
     ):
         super().__init__()
         self.d_hid = d_hid
@@ -397,6 +398,7 @@ class STJEWM(nn.Module):
                 p.requires_grad = False
 
         # Stash config
+        self.act_at_head = bool(act_at_head)
         self._cfg = dict(
             d_hid=d_hid, embed_dim=embed_dim, action_dim=action_dim,
             action_emb_dim=action_emb_dim, state_dim=state_dim,
@@ -405,6 +407,7 @@ class STJEWM(nn.Module):
             action_film=self.action_film,
             block_mode=self.block_mode, block_k=self.block_k,
             timescale_scale=self.timescale_scale,
+            act_at_head=self.act_at_head,
         )
 
     # ============== Action embedding (per-step vs block temporal encoding) ==============
@@ -563,6 +566,10 @@ class STJEWM(nn.Module):
             act_emb = ctx_act
         else:
             act_emb = self._action_embed(ctx_act)
+        if getattr(self, "act_at_head", False):
+            stack_out = self.stack(ctx_emb)
+            z = self._readout(stack_out["h"], stack_out["spike"], stack_out["trace"]) + act_emb
+            return z
         # Run MultiCompStack
         h_in = ctx_emb + act_emb
         if self.act_film is not None:

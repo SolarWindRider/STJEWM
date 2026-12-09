@@ -166,6 +166,8 @@ def parse_args():
                    help="STJEWM action block length in env steps (v4-P3)")
     p.add_argument("--timescale-scale", type=float, default=1.0,
                    help="STJEWM neural timescale scale: 0.5 short / 1.0 nominal / 2.0 long")
+    p.add_argument("--act-at-head", action="store_true",
+                   help="action embedding bypasses the spiking stack (added to readout output)")
     p.add_argument("--action-film", action="store_true",
                    help="STJEWM: FiLM-modulate the state pathway with an action embedding "
                         "(multiplicative action injection; additive-only training lets "
@@ -221,7 +223,8 @@ def build_model(model_kind: str, obs_dim: int, action_dim: int, n_layers: int,
                 stacked_lif_layers: Optional[int] = None, stacked_lif_din: Optional[int] = None,
                 image_size: int = 0, lewm_arch: Optional[dict] = None,
                 action_film: bool = False, block_mode: str = "per_step",
-                block_k: int = 1, timescale_scale: float = 1.0):
+                block_k: int = 1, timescale_scale: float = 1.0,
+                act_at_head: bool = False):
     """5M-aligned builders (v0.7.14).
     All non-STJEWM baselines can be widened/deepened via per-model flags to
     match STJEWM's 5.06M trainable. STJEWM itself is fixed: 4 layers x 192
@@ -250,6 +253,7 @@ def build_model(model_kind: str, obs_dim: int, action_dim: int, n_layers: int,
             action_film=action_film,
             block_mode=block_mode, block_k=block_k,
             timescale_scale=timescale_scale,
+            act_at_head=act_at_head,
         )
     if model_kind == "lewm_baseline":
         # Published LeWM (predictor 10.79M of 12.69M): the baseline keeps its own size.
@@ -745,6 +749,7 @@ def main():
         block_mode=getattr(args, "block_mode", "per_step"),
         block_k=getattr(args, "block_k", 1),
         timescale_scale=getattr(args, "timescale_scale", 1.0),
+        act_at_head=bool(getattr(args, "act_at_head", False)),
     ).to(device)
     assert_model_compatible(model)
     if args.model == "lewm_baseline":

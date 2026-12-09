@@ -45,6 +45,7 @@ ARMS["lewm_k1"] = dict(model="lewm", hist=1, o4=False, extra=["--lewm-stride", "
 ARMS["snn_k5ord"] = dict(model="spike", hist=1, o4=False,
                          extra=["--block-mode", "ordered", "--block-k", "5"])
 ARMS["gru192"] = dict(model="gru", hist=1, o4=False, extra=["--hidden-dim", "192"])
+ARMS["snn_acthead"] = dict(model="spike", hist=1, o4=False, extra=["--act-at-head"])
 # single-env O1 matched-training baselines (fair comparison vs o2/o3/o4 single-env arms)
 for m in MODELS:
     ARMS[f"o1s_{m}"] = dict(model=m, hist=1, o4=False, extra=[])
