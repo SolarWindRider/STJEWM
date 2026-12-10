@@ -497,3 +497,9 @@ paired(同格同 seed,trace − model):lewm **−21.3 pp [−28.0, −14.8]**(W/
 4. 单 env 训练的 LeWM 基线(o1s)CAF 低于 F1 多 env 版(0.622 vs 0.895@H5)——单 env 数据多样性下降的影响,两组对照内部各自成立。
 5. 现在的机制问题收窄为:**spike 域受控转移学习失败本身**(为何 SNN predictor 无法从完整状态学到线性动作→潜方向映射,而同数据同预算的 LeWM/GRU 可以)。候选:surrogate 梯度问题(F3 方向)、readout 几何、JEPA 目标在 spike 域的可辨识性——需在下一轮以受控目标干预检验。
 
+
+### act_head 外科手术臂判定(2026-12-10;GO 轮;`audit_v31/acthead_p1_metrics.csv` + `v5_verdict.md`)
+
+动作嵌入绕过 spike 循环积分、线性加到读出端(`z = readout(stack(ctx)) + act_emb`;`act_at_head': True` cmd 证实;参数增量 0):**CAF 全 27 格 |值|<0.008、coverage 1.00、tau≈0、top1≤0.08——同样失败**。
+GO 轮三向否定级联:穿 spike 积分 FAIL + 强化动作目标(FiLM/对比/rollout)FAIL + 线性旁路 FAIL → 失配定位于 **spike 读出域本身承载受控转移的能力**(或 SNN predictor 优化动力学),非单一动作通路配置可修复。
+写作约束:强化"spike-derived latent 在该基准失效"负结果(两个替代解释已排除);不得声称"所有修复已排除"。
