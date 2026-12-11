@@ -1,5 +1,8 @@
 # 常用数字速查(numbers.md)
 
+> **目录(自上而下为时间顺序;最新权威节在底部)**:State 闭环(E1/E2 旧协议)→ 机制数字(mech_0917_b)→ pixel/规模/SIGReg/能效/探针/SpWM/Trace 消融 → 37-cell 三 seed → λ control → 动力学/遮蔽/CSR → 地板 → γ 剂量 → λ 多 seed → E9 扩样 → P13 → utility → G2 AUROC → E4 → **AGR(2026-11-24,主控制指标)** → LeWM 核查 → v4 目标地板 → v4 潜空间质检 → v4 闭环全量(主控制权威)→ v4 改进臂 → P1 频率 → P2 synthetic → P3 因子矩阵(SUPERSEDED + 修正版)→ **cf_round_v2(P1 反事实基准,最新)→ act_head 外科臂 → v5 可观测性矩阵判定(2026-12-10,最新)**
+
+
 **每个数字后括号 = 出处文件。**全部为最终修复代际(2026-09-16/17)。冲突时以 journal_prep 原表为准。
 
 ## State 闭环(E1/E2,G5 paired,13 模型 × 3 seeds)

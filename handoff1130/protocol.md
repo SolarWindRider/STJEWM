@@ -161,3 +161,21 @@ state H=25×2 段 vs pixel H=5×10 段:跨模态差异同时受视觉输入与�
 11. **与官方规划器的逐项对照(2026-11-25 复核 `stable_worldmodel/policy.py`)**:官方评测配置 `horizon 5 × action_block 5`、`receding_horizon 5`、`history_len` 取默认值 1 —— 每次规划从 1 帧真实观测出发,上下文在规划内按 1, 2, … 增长;整段 25 步计划开环执行后重规划(预算 50 步 = 2 次规划);`receding_horizon = horizon` 时没有剩余动作可做热启动,每次规划从均值重新开始。本仓库实现与此一致。`v4_run --history` 只是训练时的监督上下文长度,与规划器无关。
 12. **Reacher 判据**:两个关节角的均方根误差 < 0.05 rad(`ReacherEnv.check_success`,目标位置不参与);不是"指尖到目标 5 cm"。
 13. **执行与结果(2026-11-27)**:全量按本节跑完(208 训练 + 6124 评测单元 + 全量地板,3 seeds,0 挂起);汇总 `results/journal_prep/v4/summary.md`,数字速查 `numbers.md`"v4 闭环全量结果"。改进臂(FiLM/融合读出/对比 hinge/自由滚动,6 臂)完成并记录负结果(`numbers.md`"v4 改进臂结果");中文报告 v4 重做版:`obs://lixiang01/STJEWM_NMI/paper/experiment_report_v4.{pdf,tex}`(源 `/home/lx/NMI_restore/`)。
+
+## 9. P1 反事实基准协议(cf_round_v2;2026-12-07;`code/scripts/p1_truth.py` + `p1_predict.py` + `p1_metrics.py`)
+
+1. **初始状态**:每环境 16 个,来自 v4 AGR 合格 cache(disp=2.0,零动作 50 步不可达;`/data/lx/tmp/results/v4/_agr_cache/`),选择 seed=20261207 在任何模型运行前冻结。
+2. **完整状态恢复**:qpos + qvel + act + qacc_warmstart(`_set_env_state`);reacher 另含目标 geom_pos。replay 完整性 = 逐位一致(0.0 差异,30/30 恢复 + 15/15 replay)。
+3. **动作库**:每状态 32 条 × 6 家族(logged 6/iid 6/ar1 5/block5 5/alternating 5/local-perturb 5),native 幅度 clamp,seed 固定,**同环境全模型共享同一 bank**。
+4. **分支执行**:每 (state, candidate) 独立 reset+restore,40 物理步,记录每步 get_state。
+5. **预测语义**:与 v4 CEM 完全一致——native 动作 clamp + 零 pad 到 56;LeWM 按 action_block=5 打包(内部 act_mean/std 归一);growing context(1→predict_context_len);free-running(不刷新 GT)。
+6. **真值编码**:同一模型冻结 encoder 对真实终点观测编码;**跨模型不比较原始 latent 坐标**。
+7. **指标(规范 = 全 496 pairs)**:CAF(median per-state pairwise cosine)、magnitude ratio、Kendall τ-b(vs 物理 cost)、top-1/top-5、Oracle-Latent/Model/Random regret。视界 H=5/25/40(物理步)。
+8. **统计单位**:initial state 为 cluster;candidate pair 不是独立样本。
+
+## 10. v5 机制矩阵协议(2026-12-09;`code/scripts/v5_matrix.py` + `configs/v5/`)
+
+- **split/数据**:cross_benchmark_F1 的 reacher/cheetah/hopper 单 env 训练(每臂每 seed 每 env 一个 checkpoint);O4 臂用 `data/dm_control/o4/*_250k_qvel.npz`(obs = qpos+qvel;生成器 `gen_o4_data.py`,复现原训练 rollout 协议)。
+- **统一**:40,000 步、batch 128、pad-obs 128、action-dim 56、embed 192、seed 0/1/2。
+- **臂**:o1s(hist1 基线)、o2(hist4)、o3(hist8)、o4(qvel 特权 hist1)、lewm_k1(`--lewm-stride 1`)、snn_k5ord(`--block-mode ordered --block-k 5`)、gru192(`--hidden-dim 192`)、snn_acthead(`--act-at-head`:动作嵌入绕过 spike 堆叠,线性加到读出输出)。
+- **评测**:P1 反事实基准(`v5_p1_eval.py`);O4 臂用 `--qvel-obs` 真值分支(obs 扩展维度,物理动力学与分支相同);规范指标 = 全 496 pairs。

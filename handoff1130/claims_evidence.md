@@ -165,3 +165,26 @@ Spearman ρ≈0.90 的 n=8 是八种架构(**n = 模型配置数,不是 episode 
 **§1 分级修订**:"trace 读出支撑闭环控制"仍 VOID(v4 亦不成立);"仅替换 readout 即翻转动力学"由 C 升 **A−**(v4 质检:spike +0.40 vs trace −14.0,同核同训练、3 seeds 无翻转)。
 
 **旧代表示层主张的代际限定**:div/resp/ρ 三轴、独立 probe、SIGReg sweep、FLOPs 代理均测于 2026-09-17 代检查点;v4 检查点未重测——引用必须注明代际,或先在 v4 检查点上重测。
+
+## 12. 2026-12-10 终版主张矩阵(v3.2 审计闭环后;权威文件 `audit_v31/claim_evidence_matrix.csv`,本节为速查)
+
+| # | 主张 | 状态 | 限定 |
+|---|---|---|---|
+| C1 | LeWM 在 P1 原生协议下动作效应方向保真高(CAF 0.90/0.81/0.66) | SUPPORTED | 限所测配置;全 496-pair 口径 0.893/0.806/0.644 |
+| C2 | SNN(spike/trace)方向失配 ≈0 且幅度响应存在(wrong-action-effect) | SUPPORTED | 非 insensitive、非漂移 |
+| C3 | GRU 欠响应(mag 0.1–0.2) | SUPPORTED(描述性) | |
+| C4 | Oracle-Latent regret≈0–0.04(目标几何非瓶颈) | SUPPORTED(诊断) | |
+| C5 | SNN fixed-bank 选择 ≈ 随机 | SUPPORTED | 不外推闭环 |
+| C6 | P2 synthetic SNN CAF 0.95+ | **RETRACTED** | probe 泄漏;无 probe 0.00–0.10 |
+| C7 | surrogate 低估 25–85× | **RETRACTED** | FD 无稳定平台 |
+| C8 | probe 可解码 ⇒ latent 信息存在 | **RETRACTED** | action-only 对照解释 |
+| C9 | K5 ordered vs K1 | REVISED | Long 0 / **Nominal 6/6 同向 +1.0–4.5pp** / Short −13;均不显著,非等效 |
+| C10 | τ/encoding 无一致效应 | 降级 exploratory | 单 seed 消融臂 |
+| C11 | 目标几何是规划主瓶颈 | NEGATED | C4 |
+| C12 | 动作条件化预测失配是 fixed-bank selection gap 的重要来源 | SUPPORTED(关联) | 因果干预未做 |
+| C13 | 可观测性(qvel 特权)假说否决 | **NEW SUPPORTED** | v5 O4:SNN 仍≈0 |
+| C14 | 历史 4/8、潜维 192、块编码 K5 假说否决 | **NEW SUPPORTED** | v5 O2/O3/gru192/snn_k5ord |
+| C15 | 三向否定级联:穿 spike/目标强化/线性旁路全 FAIL → 失配在 spike 读出域承载能力(或优化动力学) | **NEW SUPPORTED(负面)** | 两替代解释已排除;不得写"所有修复已排除" |
+| C16 | act_head 旁路 CAF≈0(27 格 coverage 1.00) | SUPPORTED(负面) | `acthead_p1_metrics.csv` |
+
+**撤回纪律**:C6/C7/C8 不得在摘要、图注或讨论中作为支持证据出现;引用时必须带撤回标注与原因。

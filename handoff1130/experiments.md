@@ -95,3 +95,29 @@
 - 训练/评测入口 `code/scripts/v4_run.py`(13 模型配方 + E1/E4 网格 + 地板;`--tag` 协议变体、`--wait` 排队);队列 `code/scripts/v4_queue.sh`(多 worker,含自动重排);地板 `--floors`(E1∪E4,plain+AGR);质检 `code/scripts/v4_latent_qa.py` + 并行驱动 `v4_latent_qa_all.sh`;汇总 `code/scripts/v4_aggregate.py`(official_all/informative/agr 三集合 + 地板 + 配对自助法);改进臂 `code/scripts/v4_arms.sh`。
 - 结果根目录 `/data/lx/tmp/results/v4`(208 ckpt、6124 评测单元、1497 agr-na、`_floors/`、`_agr_cache/`);汇总表入库于 `results/journal_prep/v4/`;全量数字见 `numbers.md`"v4 闭环全量结果"。
 - 已知坑:磁盘瞬断会让看门狗 `ls` 误报(有 skip 保护);对比/滚动损失臂会发散(潜范数爆炸),λ 需重调或加潜范数正则。
+
+## cf_round_v2 反事实轮(2026-12-07;`/data/lx/tmp/results/cf_round_v2/` + `audit_v31/`)
+
+| 实验 | 内容 | 位置 | 关键结果 |
+|---|---|---|---|
+| P0 审计 | checkpoint provenance(137+SHA256)、P3 cell 对账(198=6×3×11)、K1/K5 forward(干预敏感 10–234 SD)、P2 probe 泄漏确认、surrogate/FD 审计 | `cf_round_v2/P0_AUDIT.md` | F1–F4 发现;25–85× 撤回 |
+| P1 反事实 | reacher/cheetah/hopper × 16 AGR 状态 × 32 候选 × 40 步;replay 逐位一致;4 模型 × 3 seeds | `p1_counterfactual/` | LeWM CAF 0.90/0.81/0.66;SNN≈0(mag 0.7–2.6);GRU 欠响应 |
+| P3 分解 | Oracle-Physical/Latent/Model/Random 同 bank regret | `p1_metrics_summary.csv` | Oracle-Latent≈0–0.04 → 目标几何非瓶颈 |
+| v4 改进臂评测 | FiLM/融合/对比/rollout 在 P1 基准 | `v4arms_p1_eval/` | 全 FAIL(对比臂 mag 病态放大 5.8e3–7.5e4) |
+| act_head 外科臂 | 动作绕过 spike 积分线性加读出(9 训练) | `acthead_p1_eval/` | CAF≈0 FAIL → 三向否定级联闭合 |
+| 撤回 | P2 synthetic CAF 0.95+;surrogate 25–85×;probe 信息存在 | `P0_AUDIT.md` + `errata.md` | 全部文档同步标注 |
+
+## v5 机制矩阵(2026-12-09~10;`/data/lx/tmp/results/v5_matrix/` + `audit_v31/v5_p1_metrics_full496.csv` + `v5_verdict.md`)
+
+135 单 env 训练(cross_benchmark_F1 数据的 reacher/cheetah/hopper;40k 步;batch 128;3 seeds) covering:
+
+| 臂组 | 训练数 | 判定 |
+|---|---:|---|
+| o1s(单 env 基线)spike/lewm/gru | 27 | spike CAF≈0;lewm H5 0.62;gru H5 0.39 |
+| o2(hist4)/ o3(hist8) | 54 | 三模型均不恢复方向 |
+| o4(qpos+qvel 特权) | 27 | **SNN 仍≈0(可观测性假说否决)**;lewm 升至 0.754 |
+| lewm_k1(stride=1) | 9 | H5 0.717 ≥ K5 |
+| snn_k5ord(块编码) | 9 | ≈0(块编码非原因) |
+| gru192(潜维匹配) | 9 | ≈ gru560(容量非原因) |
+
+评测规范:全 496 pairs;O4 用 `--qvel-obs` 真值分支(replay 逐位一致);预测 npz 含 checkpoint SHA16/block/ctx 元数据。审计:`audit_v31/v5_verdict.md`。

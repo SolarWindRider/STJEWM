@@ -87,3 +87,6 @@
 **真相**(198 个 eval JSON 逐 seed 重算):K1 与 K5 在 nominal τ 下 7 个 AGR 环境中仅 3 个相同,其余差异 ±4–14 pp 且混合方向,全部在 3-seed 噪声带内(单格 SE≈4–7 pp)。"23/24 相同"只对作废的首轮(同一 checkpoint)成立。
 **修正**:numbers.md 修正版表格已重写为逐 seed 值,首轮小节标注 SUPERSEDED/INVALID;正确逐 seed 表见 `cf_round_v2/p3_integrity/p3_per_seed_results.csv`。
 **教训**:汇总表必须由脚本从原始 JSON 生成,禁止手工转录。
+
+### 勘误 #8(2026-12-10):CEM pilot 摘要方向/计数写反(自纠)
+FINAL_AUDIT_REPORT v3.1 初版把 CEM pilot 写成"LeWM 优于 random 4/5;SNN 不优于",与 `cem_selection.csv` 数值直读相反(spike 优于 random 4/5、优于 fixed-bank 4/5;LeWM 3/5、2/5)。已按 CSV 直读修正并标注 exploratory(5 eps/model,不入 Gate 3)。教训:结论摘要必须由脚本从表生成。
