@@ -91,3 +91,19 @@ Key closure for writers:
 - `membrane_readout` ≡ `no_trace` QA rows are weight-identical duplicates; counted once in figures.
 - Reproduction: `nmi_routeA_figures_20261211/07_reproduction/reproduce_all.sh` (clean run PASS).
 - Remaining draft: ED12 param counts for GRU-192 / LeWM-K1 (pending v5 checkpoint manifest).
+
+## Manuscript recovery note (2026-12-11 evening)
+
+`paper/nmi_article.{tex,pdf}` (full 35.7KB tex + 478KB PDF, generation `4e1d856`) were lost
+locally (empty `paper/` dir) and on OBS after the bucket wipe. **Recovered from GitHub's
+unreferenced objects** (old pre-rewrite commits remain fetchable by SHA despite force-push):
+`raw.githubusercontent.com/SolarWindRider/STJEWM/4e1d856/paper/nmi_article.{tex,pdf}`.
+Restored to local `paper/` and `obs://lixiang01/STJEWM_NMI/paper/`. The early 88f103d stub
+tex (4.2KB) also archived in `/home/lx/NMI_restore/`. NOTE: unreferenced old objects may
+still be garbage-collected by GitHub at any time — treat this recovery path as unreliable;
+OBS is now the authoritative backup.
+
+OBS data restore re-ran after the second wipe: intro/ v1–v4 + paper/ MDs+PDFs intact;
+Route A package uploaded; `data/` big files re-queued (spiking_wm → pusht → tworoom,
+real paths via readlink; obsutil does NOT follow symlinks — earlier 73B objects were
+symlink stubs and are deleted). watchdog chains: obs_restore3.sh → obs_restore4.sh.
