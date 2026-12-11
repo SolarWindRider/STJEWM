@@ -107,3 +107,10 @@ OBS data restore re-ran after the second wipe: intro/ v1–v4 + paper/ MDs+PDFs 
 Route A package uploaded; `data/` big files re-queued (spiking_wm → pusht → tworoom,
 real paths via readlink; obsutil does NOT follow symlinks — earlier 73B objects were
 symlink stubs and are deleted). watchdog chains: obs_restore3.sh → obs_restore4.sh.
+
+**OBS restore COMPLETE (2026-12-12 03:05 local):** final reconciliation all PRESENT —
+`data/STJEWM_data.tar` 1.52GB (repacked from local `snn/data`, 1,629,337,600B),
+`data/pusht_expert_train.h5.zst` 12.23GB, `data/tworoom.h5` 11.90GB,
+`data/spiking_wm/` 992 files (7.68GB), `paper/nmi_article.{pdf,tex}` recovered+re-uploaded,
+`paper/experiment_report_*`, `intro/` v1–v4, Route A package 1.79MB. Sources of truth:
+`/tmp/obs_restore4.log`, `/tmp/obs_watchdog.log`, `/tmp/data_tar_up.log`.
