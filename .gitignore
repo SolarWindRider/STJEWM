@@ -119,3 +119,7 @@ configs/oodc/merged/
 results/5m_pixel/
 results/journal_prep/EXP_Report.md
 handoff.tar.gz
+
+# NMI Route A figure/table assembly (OBS-only, like other NMI materials)
+nmi_routeA_figures_20261211/
+STJEWM_NMI_RouteA_Figure_Table_*.zip

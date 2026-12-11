@@ -73,3 +73,21 @@
 - GO:SNN dynamics/objective 深层干预(连续载体旁路整个读出 / 读出容量重构)——**须先过新 Gate 设计评审**
 - NO-GO:probe 分数作为训练目标;surrogate 梯度缩放干预;CEM 5-episode pilot 写入主结果
 - 待补:instrumented CEM-vs-fixed-bank 扩样(当前 10 episodes exploratory);family-level probe split(如继续 probe 路线)
+
+---
+
+## Route A figure & table assembly (2026-12-11)
+
+All NMI Route A main figures (Fig 1–4), main tables (Table 1–3), extended-data tables
+(ED1/ED5–ED12), captions, per-panel source data and the canonical **all-496-pair**
+P1 recomputation now live in `nmi_routeA_figures_20261211/` (repo root) and in the
+transfer package `STJEWM_NMI_RouteA_Figure_Table_Package_20261211.zip` (also on OBS).
+
+Key closure for writers:
+- **Fig 3 / Table 3 numbers are the all-496-pair canonical values** (legacy 400-pair values retained only as sensitivity, ED7). H5 CAF medians: LeWM 0.8931, GRU 0.1115, Spike-only −0.0015, Trace-only −0.0179; coverage 1.00 (Trace seed-0 NaN cells resolved).
+- **Fig 1c / Table 1 use the official seed-0 v4 AGR values** (62 cells/model); the raw recompute (56-cell active-floor join) matches ≤0.2 pp (LeWM +22.09 [14.63, 29.46]).
+- Fig 2 / Table 2 come from the verified 2,457-row all-seed QA (`latent_qa_all.csv`).
+- Fig 4 uses raw `v5_p1_metrics_full496.csv` (405 rows) + `acthead_p1_metrics.csv`; note actual arm names (`o1s_spike_spike`, …, `gru192_gru`) and that act-head arrives as a separate CSV.
+- `membrane_readout` ≡ `no_trace` QA rows are weight-identical duplicates; counted once in figures.
+- Reproduction: `nmi_routeA_figures_20261211/07_reproduction/reproduce_all.sh` (clean run PASS).
+- Remaining draft: ED12 param counts for GRU-192 / LeWM-K1 (pending v5 checkpoint manifest).
